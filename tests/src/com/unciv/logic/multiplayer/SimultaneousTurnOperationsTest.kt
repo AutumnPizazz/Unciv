@@ -31,6 +31,32 @@ import org.luaj.vm2.LuaValue
 @RunWith(BaseTestRunner::class)
 class SimultaneousTurnOperationsTest {
     @Test
+    fun legacyFullCivilizationSnapshotClearsFieldsResetToTheirDefaults() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val start = fixture.gameInfo.apply { setTransients() }
+        val civ = start.getCivilization(rome.civID)
+        civ.variables["old"] = 1
+        val local = start.clone().apply { setTransients() }
+        local.getCivilization(rome.civID).variables.clear()
+        val global = json().toJson(SimultaneousTurnOperations.currentGlobalState(start))
+        val result = SimultaneousTurnGameStateResult(
+            action = "Legacy",
+            globalBefore = global,
+            globalAfter = global,
+            civilizations = arrayListOf(SimultaneousTurnComponentSnapshot(
+                key = rome.civID,
+                before = json().toJson(civ),
+                after = json().toJson(local.getCivilization(rome.civID))
+            ))
+        )
+        val operation = SimultaneousTurnOperation(type = "game.state", payload = json().toJson(result))
+        assertNull(SimultaneousTurnReplay.applyOrExplain(start, operation))
+        assertTrue("an emptied collection must not retain its old entries",
+            start.getCivilization(rome.civID).variables.isEmpty())
+    }
+
+    @Test
     fun fullCivilizationSnapshotClearsNullableFieldsThatBecameNull() {
         val fixture = TestGame().apply { makeHexagonalMap(3) }
         val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)

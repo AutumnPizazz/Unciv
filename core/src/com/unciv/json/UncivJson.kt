@@ -15,13 +15,19 @@ import java.time.Duration
 /**
  * [Json] is not thread-safe. Use a new one for each parse.
  */
-fun json() = Json(JsonWriter.OutputType.json).apply {
+fun json() = newJson(usePrototypes = true)
+
+/** Serializes every field, including those equal to the class defaults. */
+fun jsonWithDefaults() = newJson(usePrototypes = false)
+
+private fun newJson(usePrototypes: Boolean) = Json(JsonWriter.OutputType.json).apply {
     // Gdx default output type is JsonWriter.OutputType.minimal, which generates invalid Json - e.g. most quotes removed.
     // The constructor parameter above changes that to valid Json
     // Note an instance set to json can read minimal and vice versa
 
     setIgnoreDeprecated(true)
     ignoreUnknownFields = true
+    setUsePrototypes(usePrototypes)
 
     setSerializer(Duration::class.java, DurationSerializer())
     setSerializer(KeyCharAndCode::class.java, KeyCharAndCode.Serializer())

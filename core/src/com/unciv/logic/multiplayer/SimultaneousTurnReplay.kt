@@ -5,6 +5,7 @@ import com.badlogic.gdx.utils.JsonValue
 import com.badlogic.gdx.utils.JsonWriter
 import com.unciv.Constants
 import com.unciv.json.json
+import com.unciv.json.jsonWithDefaults
 import com.unciv.logic.GameInfo
 import com.unciv.logic.civilization.Civilization
 import com.unciv.logic.civilization.PopupAlert
@@ -365,8 +366,9 @@ object SimultaneousTurnReplay {
             val beforeAlerts = snapshot.before?.let { JsonReader().parse(it).get(popupAlertsField) }
             mergePopupAlerts(civ.popupAlerts, beforeAlerts, afterAlerts)
         }
-        // libgdx readFields does not assign fields absent from the JSON, and a nullable field reset
-        // to null is omitted when serialized. Clear those explicitly before applying the snapshot.
+        // libgdx readFields does not assign fields absent from the JSON, and a nullable/default
+        // field reset to its prototype value is omitted when serialized. Clear/reset those fields
+        // explicitly before applying the snapshot. Partial snapshots list them in changedFields.
         val clears = snapshot.changedFields.isEmpty() || "allyCivName" in snapshot.changedFields
         if (clears && (after.get("allyCivName") == null || after.get("allyCivName").isNull)) civ.allyCiv = null
         if ((snapshot.changedFields.isEmpty() || "lastTurnProcessedWithVersion" in snapshot.changedFields) &&
@@ -375,7 +377,27 @@ object SimultaneousTurnReplay {
         if ((snapshot.changedFields.isEmpty() || "notificationCountAtStartTurn" in snapshot.changedFields) &&
             (after.get("notificationCountAtStartTurn") == null || after.get("notificationCountAtStartTurn").isNull))
             civ.notificationCountAtStartTurn = null
+        if (snapshot.changedFields.isEmpty()) resetOmittedFullSnapshotFields(civ, snapshot, after)
         json().readFields(civ, after)
+    }
+
+    private val defaultCivilizationJson by lazy {
+        jsonWithDefaults().toJson(Civilization())
+    }
+
+    private fun resetOmittedFullSnapshotFields(civ: Civilization, snapshot: SimultaneousTurnComponentSnapshot, after: JsonValue) {
+        val before = snapshot.before?.let { JsonReader().parse(it) } ?: return
+        val defaults = JsonReader().parse(defaultCivilizationJson)
+        val reset = JsonValue(JsonValue.ValueType.`object`)
+        for (field in before) {
+            val name = field.name
+            if (name in civilizationFieldsMergedOnReplay) continue
+            val afterValue = after.get(name)
+            if (afterValue != null && !afterValue.isNull) continue
+            val defaultValue = defaults.get(name) ?: continue
+            reset.addChild(name, defaultValue)
+        }
+        if (reset.size != 0) json().readFields(civ, reset)
     }
 
     private fun updateRecordedProximities(gameInfo: GameInfo, snapshot: SimultaneousTurnComponentSnapshot) {
