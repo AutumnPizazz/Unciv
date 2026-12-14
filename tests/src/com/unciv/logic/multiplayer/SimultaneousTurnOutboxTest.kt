@@ -19,6 +19,31 @@ class SimultaneousTurnOutboxTest {
     private val second = first.copy(sequence = 11)
 
     @Test
+    fun overlappingBatchesUploadEachPendingSequenceOnce() = runBlocking {
+        val outbox = SimultaneousTurnOutbox(FileHandle(temporaryFolder.root), 1, 100, "player")
+        outbox.record(listOf(first, second))
+        outbox.record(listOf(second.copy(createdAtMillis = 84)))
+        val uploaded = ArrayList<Long>()
+        val recovered = outbox.recover(emptyList()) { uploaded.add(it.sequence) }
+        assertEquals(listOf(first.sequence, second.sequence), uploaded)
+        assertFalse(recovered.hasConflicts)
+    }
+
+    @Test
+    fun conflictingLocalCopiesNeverPickAnActionByFileOrder() = runBlocking {
+        val directory = FileHandle(temporaryFolder.root)
+        val outbox = SimultaneousTurnOutbox(directory, 1, 100, "player")
+        outbox.record(listOf(first, second))
+        outbox.record(listOf(second.copy(payload = "{different:true}"), second.copy(sequence = 12)))
+        val uploaded = ArrayList<SimultaneousTurnOperation>()
+        val recovered = outbox.recover(emptyList()) { uploaded.add(it) }
+        assertEquals(listOf(first), uploaded)
+        assertTrue(recovered.hasConflicts)
+        val reopened = SimultaneousTurnOutbox(directory, 1, 100, "player")
+        assertFalse(reopened.recover(listOf(first)) { fail("Ambiguous actions must not return after restart") }.hasConflicts)
+    }
+
+    @Test
     fun recoveredLogSkipsAlreadyAcceptedOperationsAndRetriesAfterFailure() = runBlocking {
         val directory = FileHandle(temporaryFolder.root)
         SimultaneousTurnOutbox(directory, 1, 100, "player").record(listOf(first, second))

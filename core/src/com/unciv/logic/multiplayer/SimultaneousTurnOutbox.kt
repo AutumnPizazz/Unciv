@@ -38,15 +38,15 @@ class SimultaneousTurnOutbox(
         val local = turnDirectory.list(".json").flatMap { readOperations(it) }.sortedBy { it.sequence }
         check(local.all { it.turn == turn && it.playerId == playerId && it.type != "done" })
         val serverBySequence = server.associateBy { it.sequence }
-        val pending = local.filter {
-            val persisted = serverBySequence[it.sequence]
-            persisted == null || !persisted.sameAction(it)
-        }
-
         val uploaded = ArrayList<SimultaneousTurnOperation>()
-        for (operation in pending) {
-            // A submitted player cannot extend this turn. A reused sequence also invalidates the local suffix.
-            if (submitted || operation.sequence in serverBySequence) {
+        for ((sequence, copies) in local.groupBy { it.sequence }) {
+            val operation = copies.first()
+            val persisted = serverBySequence[sequence]
+            // Overlapping batches can repeat an action with a different timestamp. Never pick
+            // between conflicting payloads by journal file order, even if one was acknowledged.
+            val ambiguous = copies.any { !it.sameAction(operation) }
+            if (!ambiguous && persisted != null && persisted.sameAction(operation)) continue
+            if (ambiguous || submitted || persisted != null) {
                 discardFrom(operation.sequence)
                 return Recovery(SimultaneousTurnOperations.merge(server, uploaded), hasConflicts = true)
             }
