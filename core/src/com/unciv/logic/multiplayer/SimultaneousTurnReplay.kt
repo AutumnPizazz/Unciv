@@ -200,9 +200,10 @@ object SimultaneousTurnReplay {
         val currentGlobal = SimultaneousTurnOperations.currentGlobalState(gameInfo)
         val votes = SimultaneousTurnMapChange(globalBefore.diplomaticVictoryVotesCast, globalAfter.diplomaticVictoryVotesCast)
         val variables = SimultaneousTurnMapChange(globalBefore.variables, globalAfter.variables)
+        val names = SimultaneousTurnNameChange(globalBefore.unitNamesTaken, globalAfter.unitNamesTaken)
         if (globalAfter.lastUnitId < globalBefore.lastUnitId || currentGlobal.lastUnitId < globalBefore.lastUnitId ||
             !votes.compatibleWith(currentGlobal.diplomaticVictoryVotesCast) || !variables.compatibleWith(currentGlobal.variables) ||
-            (globalBefore.unitNamesTaken != globalAfter.unitNamesTaken && currentGlobal.unitNamesTaken != globalBefore.unitNamesTaken))
+            !names.compatibleWith(currentGlobal.unitNamesTaken))
             return SimultaneousTurnFailureReason.WorldChanged
         for (change in result.luaStoreChanges) {
             if (gameInfo.modLuaStorage[change.modName]?.get(change.key) != change.before)
@@ -281,10 +282,7 @@ object SimultaneousTurnReplay {
         // pass had already changed (they are unchanged from this operation's point of view).
         votes.applyTo(gameInfo.diplomaticVictoryVotesCast)
         variables.applyTo(gameInfo.variables)
-        if (globalBefore.unitNamesTaken != globalAfter.unitNamesTaken) {
-            gameInfo.unitNamesTaken.clear()
-            gameInfo.unitNamesTaken.addAll(globalAfter.unitNamesTaken)
-        }
+        names.applyTo(gameInfo.unitNamesTaken)
         for (change in result.luaStoreChanges) {
             if (change.after != null) {
                 gameInfo.modLuaStorage.getOrPut(change.modName) { HashMap() }[change.key] = change.after

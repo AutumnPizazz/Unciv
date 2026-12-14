@@ -104,7 +104,11 @@ object RealtimeTurnActions {
             val before = json().fromJson(SimultaneousTurnGlobalState::class.java, result.globalBefore)
             val after = json().fromJson(SimultaneousTurnGlobalState::class.java, result.globalAfter)
             // Settlement remaps newly allocated IDs per owner. The counter itself is not an exclusive target.
-            if (before.unitNamesTaken != after.unitNamesTaken) keys += "global:unitNamesTaken"
+            val names = SimultaneousTurnNameChange(before.unitNamesTaken, after.unitNamesTaken)
+            if (names.changed) {
+                for (name in names.added + names.removed) keys += "global:unitNamesTaken:$name"
+                if (names.reorderOnly) keys += "global:unitNamesTaken"
+            }
             val votes = SimultaneousTurnMapChange(before.diplomaticVictoryVotesCast, after.diplomaticVictoryVotesCast)
             for (voter in votes.keys) keys += "global:diplomaticVictoryVotesCast:$voter"
             for (key in SimultaneousTurnMapChange(before.variables, after.variables).keys) keys += "global:variables:$key"

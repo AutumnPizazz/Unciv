@@ -31,6 +31,36 @@ import org.luaj.vm2.LuaValue
 @RunWith(BaseTestRunner::class)
 class SimultaneousTurnOperationsTest {
     @Test
+    fun independentUniqueUnitNamesMergeWhileTheSameNameStillConflicts() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val egypt = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        rome.playerId = "player-a"
+        egypt.playerId = "player-b"
+        val start = fixture.gameInfo.apply { setTransients() }
+        fun claimName(player: String, name: String): SimultaneousTurnOperation {
+            val local = start.clone().apply { setTransients() }
+            local.unitNamesTaken.add(name)
+            val result = SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.Event, start, local)!!
+            return SimultaneousTurnOperation(playerId = player, type = "state.Event", payload = json().toJson(result))
+        }
+        val first = claimName(rome.playerId, "Augustus")
+        val second = claimName(egypt.playerId, "Cleopatra")
+        val duplicate = claimName(egypt.playerId, "Augustus")
+        assertTrue(RealtimeTurnActions.conflictKeys(listOf(first)).intersect(RealtimeTurnActions.conflictKeys(listOf(second)).toSet()).isEmpty())
+        assertEquals(RealtimeTurnActions.conflictKeys(listOf(first)), RealtimeTurnActions.conflictKeys(listOf(duplicate)))
+        for (operations in listOf(listOf(first, second), listOf(second, first))) {
+            val settled = start.clone().apply { setTransients() }
+            assertEquals(emptyList<SimultaneousTurnFailedOperation>(), SimultaneousTurnReplay.replayOrExplain(settled, operations))
+            assertEquals(setOf("Augustus", "Cleopatra"), settled.unitNamesTaken.toSet())
+        }
+        val settled = start.clone().apply { setTransients() }
+        assertNull(SimultaneousTurnReplay.applyOrExplain(settled, first))
+        assertEquals(SimultaneousTurnFailureReason.WorldChanged, SimultaneousTurnReplay.applyOrExplain(settled, duplicate))
+        assertEquals(listOf("Augustus"), settled.unitNamesTaken)
+    }
+
+    @Test
     fun popupOnlyChangesMergeWithoutBlockingAnotherPlayersAction() {
         val fixture = TestGame().apply { makeHexagonalMap(3) }
         val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)

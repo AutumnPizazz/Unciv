@@ -111,6 +111,33 @@ internal class SimultaneousTurnMapChange<T>(private val before: Map<String, T>, 
     }
 }
 
+/** Unique unit names are a set: independent additions merge, reusing a name conflicts. */
+internal class SimultaneousTurnNameChange(private val before: List<String>, private val after: List<String>) {
+    private val beforeSet = before.toSet()
+    private val afterSet = after.toSet()
+    val added = afterSet - beforeSet
+    val removed = beforeSet - afterSet
+    val reorderOnly = before != after && added.isEmpty() && removed.isEmpty()
+    val changed get() = before != after
+
+    fun compatibleWith(current: List<String>): Boolean {
+        if (!changed) return true
+        if (reorderOnly) return current == before || current == after
+        return added.none { it in current } && removed.all { it in current }
+    }
+
+    fun applyTo(current: MutableList<String>) {
+        if (!changed) return
+        if (reorderOnly) {
+            current.clear()
+            current.addAll(after)
+            return
+        }
+        current.removeAll(removed)
+        for (name in added) if (name !in current) current.add(name)
+    }
+}
+
 data class SimultaneousTurnLuaStoreChange(
     val modName: String = "",
     val key: String = "",

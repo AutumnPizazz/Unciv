@@ -9,6 +9,7 @@ outline: [2, 2]
 
 ### Player-facing
 
+- Different unique unit names added during a simultaneous turn now merge.
 - Fixed popup-only changes blocking other players in simultaneous turns.
 - Reconnecting no longer uploads duplicate simultaneous-turn actions from overlapping local logs.
 - Fixed mismatched live unit IDs when players buy several units in simultaneous turns.
