@@ -169,6 +169,7 @@ class WorldScreen(
     )
     private val simultaneousTurnOperationsLock = Any()
     private val realtimeTurnSyncMutex = Mutex()
+    private val realtimeTurnReplay = reusedSimultaneousTurn?.replay ?: SimultaneousTurnReplay.LiveTurn(gameInfo)
     @Volatile
     private var lastRealtimeTurnServerSequence = reusedSimultaneousTurn?.serverSequence ?: 0L
     @Volatile
@@ -909,7 +910,8 @@ class WorldScreen(
         val gameInfo: GameInfo,
         val turnStart: GameInfo,
         val appliedOperations: List<SimultaneousTurnOperation>,
-        val serverSequence: Long
+        val serverSequence: Long,
+        val replay: SimultaneousTurnReplay.LiveTurn
     )
 
     fun getRestoreState(): RestoreState {
@@ -917,7 +919,7 @@ class WorldScreen(
         val turnStart = simultaneousTurnStartSnapshot
         if (turnStart != null)
             state.simultaneousTurn = SimultaneousTurnScreenState(
-                gameInfo, turnStart, getSimultaneousTurnOperations(), lastRealtimeTurnServerSequence
+                gameInfo, turnStart, getSimultaneousTurnOperations(), lastRealtimeTurnServerSequence, realtimeTurnReplay
             )
         return state
     }
@@ -1567,7 +1569,7 @@ class WorldScreen(
                     val alreadyAppliedLocally = operation.playerId == playerId &&
                         operation.sequence in simultaneousTurnLocalOperationSequences
                     if (alreadyAppliedLocally) continue
-                    val reason = SimultaneousTurnReplay.applyOrExplain(gameInfo, operation)
+                    val reason = realtimeTurnReplay.apply(operation)
                     if (reason != null) {
                         failures += SimultaneousTurnFailedOperation(operation, reason)
                         break@actionLoop

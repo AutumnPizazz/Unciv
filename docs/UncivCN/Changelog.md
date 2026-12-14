@@ -9,6 +9,7 @@ outline: [2, 2]
 
 ### Player-facing
 
+- Fixed mismatched live unit IDs when players buy several units in simultaneous turns.
 - Simultaneous turns now merge votes by voter and global mod variables by key.
 - Simultaneous purchases and subsequent orders for new units no longer block settlement.
 - Fixed simultaneous turns attributing orders to the wrong player when two players chose the same nation.

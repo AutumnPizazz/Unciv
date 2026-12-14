@@ -105,17 +105,27 @@ class SimultaneousTurnOperationsTest {
                 assertTrue(civ.cities.single().cityConstructions.purchaseConstruction("Warrior", -1, false, Stat.Gold))
             }
             val rename = record(2) { civ.units.getCivUnits().single().instanceName = name }
-            return listOf(purchase, rename)
+            val purchaseAgain = record(3) {
+                assertTrue(civ.cities.single().cityConstructions.purchaseConstruction("Warrior", -1, false, Stat.Gold))
+            }
+            val renameAgain = record(4) { civ.units.getCivUnits().single { it.instanceName == null }.instanceName = "$name II" }
+            return listOf(purchase, rename, purchaseAgain, renameAgain)
         }
         val a = purchaseAndRename("Rome")
         val b = purchaseAndRename("Egypt")
-        for (orders in listOf(a + b, b + a)) {
+        for (orders in listOf(a + b, b + a, a.zip(b).flatMap { listOf(it.first, it.second) })) {
+            val live = start.clone().apply { setTransients() }
+            val feed = SimultaneousTurnReplay.LiveTurn(live)
+            for (order in orders) assertNull(feed.apply(order))
             val settled = start.clone().apply { setTransients() }
             val failed = SimultaneousTurnReplay.replayOrExplain(settled, orders)
             assertEquals(emptyList<SimultaneousTurnFailureReason>(), failed.map { it.reason })
             val units = settled.civilizations.flatMap { it.units.getCivUnits().toList() }
-            assertEquals(2, units.map { it.id }.toSet().size)
-            for (unit in units) assertEquals(unit.owner, unit.instanceName)
+            assertEquals(4, units.map { it.id }.toSet().size)
+            assertEquals(setOf("Rome", "Rome II", "Egypt", "Egypt II"), units.map { it.instanceName }.toSet())
+            for (unit in units) {
+                assertEquals(unit.instanceName, live.getCivilization(unit.owner).units.getUnitById(unit.id)?.instanceName)
+            }
         }
         assertTrue(RealtimeTurnActions.conflictKeys(a).intersect(RealtimeTurnActions.conflictKeys(b).toSet()).isEmpty())
     }

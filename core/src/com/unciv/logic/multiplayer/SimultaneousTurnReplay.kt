@@ -35,6 +35,15 @@ data class SimultaneousTurnFailedOperation(
 /** Applies recorded results to the turn-start game without re-running random combat. */
 object SimultaneousTurnReplay {
     private data class UnitIdKey(val owner: String, val id: Int)
+
+    /** The live feed can deliver a purchase and its follow-up orders in different polls. */
+    class LiveTurn(private val gameInfo: GameInfo) {
+        private val remappings = HashMap<UnitIdKey, Int>()
+
+        fun apply(operation: SimultaneousTurnOperation): SimultaneousTurnFailureReason? =
+            applyOrExplain(gameInfo, operation, remappings)
+    }
+
     private const val popupAlertsField = "popupAlerts"
     private val civilizationFieldsMergedOnReplay = setOf(popupAlertsField, proximityField)
     private val tileFieldsMergedOnReplay = setOf(exploredByField)
@@ -52,20 +61,10 @@ object SimultaneousTurnReplay {
         operations: List<SimultaneousTurnOperation>
     ): List<SimultaneousTurnFailedOperation> {
         val failed = ArrayList<SimultaneousTurnFailedOperation>()
-        val unitIdRemappings = HashMap<UnitIdKey, Int>()
-        val maxRecordedUnitId = operations.maxOfOrNull { operation ->
-            if (!SimultaneousTurnOperations.isStateOperationType(operation.type)) return@maxOfOrNull 0
-            try {
-                val result = json().fromJson(SimultaneousTurnGameStateResult::class.java, operation.payload)
-                json().fromJson(SimultaneousTurnGlobalState::class.java, result.globalAfter).lastUnitId
-            } catch (_: Exception) {
-                0
-            }
-        } ?: 0
-        if (maxRecordedUnitId > gameInfo.getLastUnitIdForSimultaneousTurns())
-            gameInfo.setLastUnitIdForSimultaneousTurns(maxRecordedUnitId)
+        // Assign IDs in feed order so an incremental client and settlement agree on every prefix.
+        val replay = LiveTurn(gameInfo)
         for (operation in operations) {
-            val reason = applyOrExplain(gameInfo, operation, unitIdRemappings) ?: continue
+            val reason = replay.apply(operation) ?: continue
             failed.add(SimultaneousTurnFailedOperation(operation, reason))
         }
         return failed
@@ -236,6 +235,9 @@ object SimultaneousTurnReplay {
                 ?: return SimultaneousTurnFailureReason.WorldChanged
             applyCivilizationSnapshot(current, snapshot)
         }
+        // Reserve this operation's whole range before remapping any of its newly created units.
+        if (globalAfter.lastUnitId > currentGlobal.lastUnitId)
+            gameInfo.setLastUnitIdForSimultaneousTurns(globalAfter.lastUnitId)
         for (snapshot in result.tiles) {
             if (snapshot.after == null) return SimultaneousTurnFailureReason.WorldChanged
             val (x, y) = snapshot.key.split(',').map { it.toInt() }
@@ -283,10 +285,6 @@ object SimultaneousTurnReplay {
             gameInfo.unitNamesTaken.clear()
             gameInfo.unitNamesTaken.addAll(globalAfter.unitNamesTaken)
         }
-        if (globalBefore.lastUnitId != globalAfter.lastUnitId)
-            gameInfo.setLastUnitIdForSimultaneousTurns(
-                maxOf(gameInfo.getLastUnitIdForSimultaneousTurns(), globalAfter.lastUnitId)
-            )
         for (change in result.luaStoreChanges) {
             if (change.after != null) {
                 gameInfo.modLuaStorage.getOrPut(change.modName) { HashMap() }[change.key] = change.after
@@ -527,7 +525,9 @@ object SimultaneousTurnReplay {
             if (originalId == Constants.NO_ID) return
             val key = UnitIdKey(owner, originalId)
             val mapped = remappings[key]
-            val existingUnit = findUnit(gameInfo, owner, mapped ?: originalId)
+            // A later purchase can use the ID assigned to an earlier purchase of the same owner.
+            val reusedId = mapped == null && originalId in remappings.values
+            val existingUnit = if (reusedId) null else findUnit(gameInfo, owner, mapped ?: originalId)
             if (existingUnit != null) {
                 // The unit list still describes the board before this snapshot, even when the
                 // snapshot moves a unit. Keep the local flag; explicit unit.action can change it.
@@ -540,9 +540,7 @@ object SimultaneousTurnReplay {
                 return
             }
             val existing = findAnyUnit(gameInfo, originalId)
-            if (existing == null || existing.owner == owner) return
-            // All clients start at the same allocator value; reserve the recorded range first so
-            // remapping one player's first new unit cannot steal another of their later IDs.
+            if (existing == null || (existing.owner == owner && !reusedId)) return
             val remappedId = gameInfo.getNextUnitId()
             remappings[key] = remappedId
             unit.remove("id")
