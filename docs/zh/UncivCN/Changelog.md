@@ -8,6 +8,9 @@ outline: [2, 2]
 ## 未发布
 
 - 修复同步回合中单位行动被重复记录。
+- 不再发布 Windows ZIP 安装包，仅保留 MSI。
+- Android 安装包扩展名改为小写 .apk。
+- Linux 安装包改为 .tar.zst 压缩包。
 
 ## 5.0.7.1（build 1271）
 

@@ -8,6 +8,9 @@ outline: [2, 2]
 ## Unreleased
 
 - Fixed unit actions being recorded twice in simultaneous turns.
+- Windows releases no longer include a ZIP package, only MSI.
+- Android package extension is now lowercase .apk.
+- Linux packages now use .tar.zst archives.
 
 ## 5.0.7.1 (build 1271)
 

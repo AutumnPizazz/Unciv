@@ -49,39 +49,55 @@ class UpdateCheckTests {
     private val fullRelease = releaseWithAssets(
         "linuxFilesForJar-4.21.7.1.zip",
         "unciv-lua-api-4.21.7.1.vsix",
-        "UncivCN-4.21.7.1.Apk",  // note the capital extension
+        "UncivCN-4.21.7.1.apk",
         "UncivCN-4.21.7.1.jar",
         "UncivCN-4.21.7.1.msi",
-        "UncivCN-Linux64-4.21.7.1.zip",
-        "UncivCN-Windows64-4.21.7.1.zip",
+        "UncivCN-Linux64-4.21.7.1.tar.zst",
         "UncivServer-4.21.7.1.jar",
     )
 
     @Test
     fun pickDownloadAsset_platformSpecific() {
-        Assert.assertEquals("UncivCN-4.21.7.1.Apk", fullRelease.pickDownloadAsset("android")?.name)
+        Assert.assertEquals("UncivCN-4.21.7.1.apk", fullRelease.pickDownloadAsset("android")?.name)
         Assert.assertEquals("UncivCN-4.21.7.1.msi", fullRelease.pickDownloadAsset("windows")?.name)
-        Assert.assertEquals("UncivCN-Linux64-4.21.7.1.zip", fullRelease.pickDownloadAsset("linux")?.name)
+        Assert.assertEquals("UncivCN-Linux64-4.21.7.1.tar.zst", fullRelease.pickDownloadAsset("linux")?.name)
     }
 
     @Test
     fun listDownloadAssets_preferenceOrder() {
-        // Windows gets the full choice: MSI installer first, then portable zip, then universal jar
         Assert.assertEquals(
-            listOf("UncivCN-4.21.7.1.msi", "UncivCN-Windows64-4.21.7.1.zip", "UncivCN-4.21.7.1.jar"),
+            listOf("UncivCN-4.21.7.1.msi", "UncivCN-4.21.7.1.jar"),
             fullRelease.listDownloadAssets("windows").map { it.name }
         )
         Assert.assertEquals(
-            listOf("UncivCN-Linux64-4.21.7.1.zip", "UncivCN-4.21.7.1.jar"),
+            listOf("UncivCN-Linux64-4.21.7.1.tar.zst", "UncivCN-4.21.7.1.jar"),
             fullRelease.listDownloadAssets("linux").map { it.name }
         )
         Assert.assertEquals(
-            listOf("UncivCN-4.21.7.1.Apk"),
+            listOf("UncivCN-4.21.7.1.apk"),
             fullRelease.listDownloadAssets("android").map { it.name }
         )
         Assert.assertEquals(
             listOf("UncivCN-4.21.7.1.jar"),
             fullRelease.listDownloadAssets("mac").map { it.name }
+        )
+    }
+
+    @Test
+    fun listDownloadAssets_ignoresLegacyZipPackages() {
+        val legacy = releaseWithAssets(
+            "UncivCN-4.21.7.1.jar",
+            "UncivCN-4.21.7.1.msi",
+            "UncivCN-Windows64-4.21.7.1.zip",
+            "UncivCN-Linux64-4.21.7.1.zip",
+        )
+        Assert.assertEquals(
+            listOf("UncivCN-4.21.7.1.msi", "UncivCN-4.21.7.1.jar"),
+            legacy.listDownloadAssets("windows").map { it.name }
+        )
+        Assert.assertEquals(
+            listOf("UncivCN-4.21.7.1.jar"),
+            legacy.listDownloadAssets("linux").map { it.name }
         )
     }
 
@@ -106,11 +122,11 @@ class UpdateCheckTests {
 
     @Test
     fun pickDownloadAsset_fallsBackToUniversalJar() {
-        // Windows without msi/zip falls back to the runnable jar; mac has no native package
-        val noWindowsPackage = releaseWithAssets("UncivCN-4.21.7.1.jar", "UncivCN-Linux64-4.21.7.1.zip")
-        Assert.assertEquals("UncivCN-4.21.7.1.jar", noWindowsPackage.pickDownloadAsset("windows")?.name)
+        // Windows without msi falls back to the runnable jar; mac has no native package
+        val jarAndLinux = releaseWithAssets("UncivCN-4.21.7.1.jar", "UncivCN-Linux64-4.21.7.1.tar.zst")
+        Assert.assertEquals("UncivCN-4.21.7.1.jar", jarAndLinux.pickDownloadAsset("windows")?.name)
         Assert.assertEquals("UncivCN-4.21.7.1.jar", fullRelease.pickDownloadAsset("mac")?.name)
-        Assert.assertEquals("UncivCN-Linux64-4.21.7.1.zip", noWindowsPackage.pickDownloadAsset("linux")?.name)
+        Assert.assertEquals("UncivCN-Linux64-4.21.7.1.tar.zst", jarAndLinux.pickDownloadAsset("linux")?.name)
     }
 
     @Test
@@ -125,7 +141,7 @@ class UpdateCheckTests {
     @Test
     fun updateCheckAndInstallerLinksFollowTheDownloadSource() {
         val updateUrl = "https://api.github.com/repos/AutumnPizazz/Unciv/releases/latest"
-        val installerUrl = "https://github.com/AutumnPizazz/Unciv/releases/download/5.0.1.1/UncivCN-5.0.1.1.Apk"
+        val installerUrl = "https://github.com/AutumnPizazz/Unciv/releases/download/5.0.1.1/UncivCN-5.0.1.1.apk"
         val settings = GameSettings()
         for (url in listOf(updateUrl, installerUrl)) {
             settings.modDownloadSource = ModDownloadSource.Official.name

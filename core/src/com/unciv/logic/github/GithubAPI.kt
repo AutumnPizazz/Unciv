@@ -354,8 +354,8 @@ object GithubAPI {
         /**
          * List the installable assets for [platform] in preference order (one of "android",
          * "windows", "linux", "mac" or anything else for unknown platforms).
-         * Desktop platforms offer every usable package (installer, portable zip, universal jar)
-         * so the player can choose; Android only ever gets the APK.
+         * Windows offers the MSI installer then the universal jar; Linux offers the portable
+         * .tar.zst archive then the universal jar; Android only ever gets the APK.
          * Server jars and auxiliary helper packages are never listed.
          */
         @Readonly
@@ -374,9 +374,8 @@ object GithubAPI {
             return when (platform) {
                 "android" -> satisfying({ it.endsWith(".apk") })
                 "windows" -> satisfying({ it.endsWith(".msi") }) +
-                    satisfying({ it.contains("windows64") && it.endsWith(".zip") }) +
                     satisfying({ it.endsWith(".jar") })
-                "linux" -> satisfying({ it.contains("linux64") && it.endsWith(".zip") }) +
+                "linux" -> satisfying({ it.contains("linux64") && it.endsWith(".tar.zst") }) +
                     satisfying({ it.endsWith(".jar") })
                 "mac" -> satisfying({ it.contains("mac") }) +
                     satisfying({ it.endsWith(".jar") })

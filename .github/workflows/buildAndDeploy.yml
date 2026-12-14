@@ -197,7 +197,7 @@ jobs:
             --v3-signing-enabled true \
             --v1-signing-enabled false \
             --v2-signing-enabled false \
-            --out "signed/UncivCN-${{ github.ref_name }}.Apk" \
+            --out "signed/UncivCN-${{ github.ref_name }}.apk" \
             signed/aligned.apk
           ls -la signed/
 
@@ -205,7 +205,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UncivCNAPK
-          path: signed/UncivCN-${{ github.ref_name }}.Apk
+          path: signed/UncivCN-${{ github.ref_name }}.apk
 
 
   packr-build:
@@ -231,20 +231,23 @@ jobs:
       - name: Display structure of downloaded files
         run: ls -R
 
+      - name: Ensure zstd is available
+        run: command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
+
       - name: Packr build
         run: |
           mkdir -p desktop/build/libs
           mv UncivCN.jar desktop/build/libs
-          ./gradlew desktop:zipLinux64
+          ./gradlew desktop:tarZstLinux64
           ./gradlew desktop:zipWindows64
 
-      - name: Upload packed zips
+      - name: Upload packed archives
         uses: actions/upload-artifact@v4
         with:
           name: UncivCNDeploymentZips
           path: |
             deploy/UncivCN-Windows64.zip
-            deploy/UncivCN-Linux64.zip
+            deploy/UncivCN-Linux64.tar.zst
 
   build-msi:
     continue-on-error: true
@@ -322,9 +325,8 @@ jobs:
           mkdir deploy
           mv UncivCNJar/UncivCN.jar deploy/UncivCN-${{ github.ref_name }}.jar
           mv UncivLinuxFiles/linuxFilesForJar.zip deploy/linuxFilesForJar-${{ github.ref_name }}.zip
-          mv UncivCNDeploymentZips/UncivCN-Windows64.zip deploy/UncivCN-Windows64-${{ github.ref_name }}.zip
-          mv UncivCNDeploymentZips/UncivCN-Linux64.zip deploy/UncivCN-Linux64-${{ github.ref_name }}.zip
-          mv UncivCNAPK/UncivCN-${{ github.ref_name }}.Apk deploy
+          mv UncivCNDeploymentZips/UncivCN-Linux64.tar.zst deploy/UncivCN-Linux64-${{ github.ref_name }}.tar.zst
+          mv UncivCNAPK/UncivCN-${{ github.ref_name }}.apk deploy
           mv UncivLuaAPI/unciv-lua-api-*.vsix deploy/
           [ -d "UncivCN-MSI" ] && mv UncivCN-MSI/UncivCN.msi deploy/UncivCN-${{ github.ref_name }}.msi || true
 

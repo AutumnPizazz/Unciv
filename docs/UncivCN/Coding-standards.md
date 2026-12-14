@@ -166,7 +166,7 @@ Before releasing, check off:
 - [ ] Local verification: `./gradlew tests:test` **and** `cd docs-vitepress && npm run docs:build` (skipping the latter only surfaces docs failures in CI after the release)
 - [ ] Push both the branch **and the tag separately** (`git push origin <branch>` + `git push origin <tag>`); the Deploy workflow triggers on tags only — pushing the branch alone does not release
 
-After releasing, verify the APK, desktop JAR, Windows and Linux ZIPs, MSI, and Lua extension VSIX are attached. UncivCN does not publish Go server assets or Docker images.
+After releasing, verify the APK, desktop JAR, Linux `.tar.zst`, Windows MSI, and Lua extension VSIX are attached. UncivCN does not publish Windows ZIPs, Go server assets, or Docker images.
 
 Lessons learned:
 - **No bare angle brackets in markdown**: `<gameId>` is parsed by VitePress/Vue as an unclosed HTML tag (`Element is missing end tag`) and breaks the docs build — use `{gameId}` or `&lt;...&gt;`

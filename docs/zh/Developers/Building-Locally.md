@@ -95,6 +95,26 @@ Unciv 使用 Gradle 8.11.1 和 Android Gradle Plugin 8.9.1。可以在 File > Pr
 有时桌面版调试不够，你需要在 Android 设备上调试 Unciv。
 介绍见 [测试 Android 构建](Testing-Android-Builds.md)。
 
+## 测试打包发布
+
+你可以在本地生成大部分发布文件。以下命令均在项目根目录执行：
+
+- `UncivCN.jar`：运行 `./gradlew desktop:dist`，在 `desktop/build/libs` 找到产物。
+- `UncivCN-Windows64.zip`：运行 `./gradlew desktop:dist desktop:zipWindows64`，产物在 `deploy` 目录。它仅用于制作 MSI 安装包，不随 Release 发布。
+- `UncivCN-Linux64.tar.zst`：运行 `./gradlew desktop:dist desktop:tarZstLinux64`，产物在 `deploy` 目录。
+- `UncivCN-MacOS.zip`（官方发布因偏好 Homebrew 而不提供，但可自行构建，效果因环境而异）：运行 `./gradlew desktop:dist desktop:zipMacOS`。
+- `linuxFilesForJar.zip`：运行 `./gradlew desktop:zipLinuxFilesForJar`。
+- 签名的 APK 无法在本地直接构建；可以运行 `./gradlew android:assembleDebug` 构建调试签名 APK，产物在 `android/build/outputs/apk/debug`。
+- `UncivCN.msi`：需要 Windows x64 zip 与 .NET SDK。在 Windows 上，MSI 版本号使用 `major.minor.(patch * 100 + cnPatch)`，例如 `5.0.1.1` 变成 `5.0.101`：
+    ```powershell
+    dotnet tool install --global wix --version 5.0.2
+    mkdir .github/workflows/wix-msi-files
+    tar -xf deploy/UncivCN-Windows64.zip -C .github/workflows/wix-msi-files
+    $env:UNCIV_VERSION="5.0.101"; & "$HOME\.dotnet\tools\wix.exe" build -arch x64 .github/workflows/unciv.wxs -o .github/workflows/UncivCN.msi
+    ```
+    产物为 `.github/workflows/UncivCN.msi`。
+    从 Linux 交叉构建理论上可行，但此处不测试也不记录细节。
+
 ## 下一步
 
 恭喜！Unciv 现在应该已经在你的电脑上运行了！现在我们可以开始改代码了，之后再看你的改动如何进入主仓库！
@@ -160,3 +180,5 @@ Detekt 检查代码异味和其他 lint 问题。
 UncivCN 在线联机固定使用社区运营的闭源 UncivSrv。服务端由独立仓库维护。连接步骤见[多人游戏指南](../Other/Multiplayer.md)。
 
 现有 TypeScript 服务的维护者若要升级到 Go 版，应先备份 SQLite 数据库，再用旧版服务端恢复全部冷归档对局。Go 版不读取冷归档。
+
+构建产物（运行 `./gradlew desktop:packrWindows64`、`./gradlew desktop:tarZstLinux64` 或类似命令）会把下载的 packr jar 和 JRE 归档保留在 `desktop/.jre-cache`，可自行清理；之后再次运行这些 Gradle 任务时会重新下载。

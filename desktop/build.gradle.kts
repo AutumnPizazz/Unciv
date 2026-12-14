@@ -230,6 +230,19 @@ for (platform in Platform.entries) {
     }
 }
 
+tasks.register<Exec>("tarZstLinux64") {
+    dependsOn("packrLinux64")
+    description = "Create a zstd-compressed tar archive of the Linux packr output"
+    workingDir(rootDir)
+    val archiveFile = deployFolder.resolve("${BuildConfig.appName}-Linux64.tar.zst")
+    val outputDir = layout.buildDirectory.dir("packr/linux64").get().asFile
+    doFirst {
+        deployFolder.mkdirs()
+        archiveFile.delete()
+    }
+    commandLine("tar", "--zstd", "-cf", archiveFile.path, "-C", outputDir.path, ".")
+}
+
 tasks.register<Zip>("zipLinuxFilesForJar") {
     description = "Zip the Linux support files"
     archiveFileName.set("linuxFilesForJar.zip")

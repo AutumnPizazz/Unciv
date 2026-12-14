@@ -227,8 +227,8 @@ vsix 随每个 GitHub Release 附带）每次编辑器启动从云端拉取到 `
 - [ ] 推送：分支与 **tag 分开推送**（`git push origin <分支>` + `git push origin <tag>`）；
       Deploy 工作流由 tag 触发，只推分支不会发版
 
-发版后核对 GitHub Release 是否附有 APK、桌面 JAR、Windows 和 Linux 的 ZIP、MSI 和 Lua 扩展 VSIX。
-UncivCN 不发布 Go 服务端附件或 Docker 镜像。
+发版后核对 GitHub Release 是否附有 APK、桌面 JAR、Linux `.tar.zst`、Windows MSI 和 Lua 扩展 VSIX。
+UncivCN 不发布 Windows ZIP、Go 服务端附件或 Docker 镜像。
 
 踩坑经验：
 - **md 文档禁止裸尖括号**：`<gameId>` 之类会被 VitePress/Vue 编译器当作未闭合 HTML

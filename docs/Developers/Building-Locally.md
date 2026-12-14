@@ -172,8 +172,8 @@ You can produce most of the files that get listed in [https://github.com/yairm21
 All of the following will run commands from a terminal in the project's root directory:
 
 - 'Unciv.jar': run `./gradlew desktop:dist` and find the jar in 'desktop/build/libs'.
-- 'Unciv-Windows64.zip': run `./gradlew desktop:dist desktop:zipWindows64` - the result will appear in the 'deploy' folder.
-- 'Unciv-Linux64.zip': run `./gradlew desktop:dist desktop:zipLinux64` - the result will appear in the 'deploy' folder.
+- 'UncivCN-Windows64.zip': run `./gradlew desktop:dist desktop:zipWindows64` - the result will appear in the 'deploy' folder. It is only used to build the MSI installer and is not attached to releases.
+- 'UncivCN-Linux64.tar.zst': run `./gradlew desktop:dist desktop:tarZstLinux64` - the result will appear in the 'deploy' folder.
 - 'Unciv-MacOS.zip' (despite not being included in official releases due to preferring homebrew, it can be built - your mileage may vary): run `./gradlew desktop:dist desktop:zipMacOS`.
 - 'linuxFilesForJar.zip': run `./gradlew desktop:zipLinuxFilesForJar`
 - 'Unciv-signed.apk': Not possible, but you can build a debug-signed APK: run `./gradlew android:assembleDebug` and get 'Unciv-debug.apk' in 'android/build/outputs/apk/debug'.
@@ -253,7 +253,7 @@ For a more thorough cleanup, run `git gc --prune=now --aggressive` sporadically 
 making sure to clean up all your obsolete branches first, and that all remaining branches are in sync with the online branches they're backing
 or based on master if they're local only.
 
-Building artifacts (running `./gradlew desktop:packrWindows64`, `./gradlew desktop:zipLinux64` or similar commands) will keep copies of downloaded packr jar and JRE archives in `desktop/.jre-cache`, which you can clean out at your leisure. A later run of these Gradle tasks will re-download as required.
+Building artifacts (running `./gradlew desktop:packrWindows64`, `./gradlew desktop:tarZstLinux64` or similar commands) will keep copies of downloaded packr jar and JRE archives in `desktop/.jre-cache`, which you can clean out at your leisure. A later run of these Gradle tasks will re-download as required.
 
 ### UncivSrv (Go server)
 
