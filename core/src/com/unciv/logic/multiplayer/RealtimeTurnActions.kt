@@ -93,7 +93,8 @@ object RealtimeTurnActions {
         if (result.globalBefore != result.globalAfter) {
             val before = JsonReader().parse(result.globalBefore)
             val after = JsonReader().parse(result.globalAfter)
-            for (field in listOf("lastUnitId", "diplomaticVictoryVotesCast", "unitNamesTaken", "variables")) {
+            // Settlement remaps newly allocated IDs per owner. The counter itself is not an exclusive target.
+            for (field in listOf("diplomaticVictoryVotesCast", "unitNamesTaken", "variables")) {
                 if (before.get(field)?.toJson(JsonWriter.OutputType.json) != after.get(field)?.toJson(JsonWriter.OutputType.json))
                     keys += "global:$field"
             }

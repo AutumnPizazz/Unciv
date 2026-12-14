@@ -31,6 +31,44 @@ import org.luaj.vm2.LuaValue
 @RunWith(BaseTestRunner::class)
 class SimultaneousTurnOperationsTest {
     @Test
+    fun simultaneousPurchasesKeepFollowUpOrdersForRenumberedUnits() {
+        val fixture = TestGame().apply { makeHexagonalMap(6) }
+        val start = fixture.gameInfo
+        for ((name, x) in listOf("Rome" to -4, "Egypt" to 4)) {
+            val civ = fixture.addCiv(fixture.ruleset.nations.getValue(name), isPlayer = true)
+            fixture.addCity(civ, fixture.getTile(x, 0))
+            civ.addGold(1000)
+        }
+        start.setTransients()
+        fun purchaseAndRename(name: String): List<SimultaneousTurnOperation> {
+            val local = start.clone().apply { setTransients() }
+            val civ = local.getCivilization(name)
+            fun record(sequence: Long, change: () -> Unit): SimultaneousTurnOperation {
+                val before = local.clone()
+                change()
+                val result = SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.Event, before, local)!!
+                return SimultaneousTurnOperation(playerId = name, sequence = sequence, type = "state.Event", payload = json().toJson(result))
+            }
+            val purchase = record(1) {
+                assertTrue(civ.cities.single().cityConstructions.purchaseConstruction("Warrior", -1, false, Stat.Gold))
+            }
+            val rename = record(2) { civ.units.getCivUnits().single().instanceName = name }
+            return listOf(purchase, rename)
+        }
+        val a = purchaseAndRename("Rome")
+        val b = purchaseAndRename("Egypt")
+        for (orders in listOf(a + b, b + a)) {
+            val settled = start.clone().apply { setTransients() }
+            val failed = SimultaneousTurnReplay.replayOrExplain(settled, orders)
+            assertEquals(emptyList<SimultaneousTurnFailureReason>(), failed.map { it.reason })
+            val units = settled.civilizations.flatMap { it.units.getCivUnits().toList() }
+            assertEquals(2, units.map { it.id }.toSet().size)
+            for (unit in units) assertEquals(unit.owner, unit.instanceName)
+        }
+        assertTrue(RealtimeTurnActions.conflictKeys(a).intersect(RealtimeTurnActions.conflictKeys(b).toSet()).isEmpty())
+    }
+
+    @Test
     fun twoPlayersUsingTheSameNationOnlyChangeTheirOwnTreasury() {
         val fixture = TestGame().apply { makeHexagonalMap(3) }
         val rome = fixture.ruleset.nations.getValue("Rome")

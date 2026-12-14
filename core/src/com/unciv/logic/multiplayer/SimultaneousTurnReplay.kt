@@ -217,7 +217,7 @@ object SimultaneousTurnReplay {
             if (SimultaneousTurnOperations.isExplorationOnly(snapshot)) continue
             val (x, y) = snapshot.key.split(',').map { it.toInt() }
             val currentJson = componentJson(gameInfo.tileMap[x, y], snapshot)
-            if (!componentCompatible(currentJson, snapshot, tileFieldsMergedOnReplay, isTile = true))
+            if (!componentCompatible(currentJson, snapshot, tileFieldsMergedOnReplay, unitIdRemappings))
                 return SimultaneousTurnFailureReason.WorldChanged
         }
         for (snapshot in result.religions) {
@@ -322,7 +322,7 @@ object SimultaneousTurnReplay {
         currentJson: String?,
         snapshot: SimultaneousTurnComponentSnapshot,
         ignoredFields: Set<String> = emptySet(),
-        isTile: Boolean = false
+        tileRemappings: Map<UnitIdKey, Int>? = null
     ): Boolean {
         if (snapshot.changedFields.isEmpty() && ignoredFields.isEmpty())
             return currentJson == snapshot.before || currentJson == snapshot.after
@@ -330,7 +330,17 @@ object SimultaneousTurnReplay {
         val current = JsonReader().parse(currentJson)
         val before = snapshot.before?.let { JsonReader().parse(it) }
         val after = snapshot.after?.let { JsonReader().parse(it) }
-        if (isTile) {
+        if (tileRemappings != null) {
+            // Only recorded IDs need translating. Current units already have settlement IDs.
+            if (tileRemappings.isNotEmpty()) {
+                for (tile in listOfNotNull(before, after)) {
+                    for (unit in tileUnits(tile)) {
+                        val id = unit.get("id") ?: continue
+                        val mapped = tileRemappings[UnitIdKey(unit.getString("owner", ""), id.asInt())] ?: continue
+                        id.set(mapped.toLong(), null)
+                    }
+                }
+            }
             // Cycling units can update this flag locally after a move was recorded. A tile
             // precondition must check the unit's game state, not whether it was cycled past.
             for (tile in listOfNotNull(current, before, after))

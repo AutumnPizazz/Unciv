@@ -54,7 +54,7 @@ class RealtimeTurnActionsTest {
     }
 
     @Test
-    fun stateChangesClaimEveryChangedComponentAndGlobalField() {
+    fun stateChangesClaimComponentsButShareTheUnitAllocator() {
         val before = SimultaneousTurnGlobalState(lastUnitId = 4)
         val after = before.copy(lastUnitId = 5)
         val result = SimultaneousTurnGameStateResult(
@@ -75,7 +75,7 @@ class RealtimeTurnActionsTest {
         )
 
         assertEquals(
-            listOf("civ:Rome", "global:lastUnitId", "lua:M:K", "religion:Sun", "tile:8,9"),
+            listOf("civ:Rome", "lua:M:K", "religion:Sun", "tile:8,9"),
             RealtimeTurnActions.conflictKeys(listOf(operation))
         )
     }
