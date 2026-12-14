@@ -5,7 +5,6 @@ import com.badlogic.gdx.utils.JsonValue
 import com.badlogic.gdx.utils.JsonWriter
 import com.unciv.Constants
 import com.unciv.json.json
-import com.unciv.json.jsonWithDefaults
 import com.unciv.logic.GameInfo
 import com.unciv.logic.civilization.Civilization
 import com.unciv.logic.civilization.PopupAlert
@@ -15,6 +14,7 @@ import com.unciv.logic.map.mapunit.MapUnit
 import com.unciv.models.Religion
 import com.unciv.utils.Log
 import java.io.StringWriter
+import java.lang.reflect.Modifier
 
 /**
  * Why settlement could not apply a recorded operation. [sentence] is a translation key, so the
@@ -381,23 +381,45 @@ object SimultaneousTurnReplay {
         json().readFields(civ, after)
     }
 
-    private val defaultCivilizationJson by lazy {
-        jsonWithDefaults().toJson(Civilization())
-    }
-
     private fun resetOmittedFullSnapshotFields(civ: Civilization, snapshot: SimultaneousTurnComponentSnapshot, after: JsonValue) {
         val before = snapshot.before?.let { JsonReader().parse(it) } ?: return
-        val defaults = JsonReader().parse(defaultCivilizationJson)
-        val reset = JsonValue(JsonValue.ValueType.`object`)
+        val defaults = Civilization()
         for (field in before) {
             val name = field.name
             if (name in civilizationFieldsMergedOnReplay) continue
             val afterValue = after.get(name)
             if (afterValue != null && !afterValue.isNull) continue
-            val defaultValue = defaults.get(name) ?: continue
-            reset.addChild(name, defaultValue)
+            val target = findField(civ.javaClass, name) ?: continue
+            if (Modifier.isStatic(target.modifiers) || Modifier.isTransient(target.modifiers) || target.isSynthetic) continue
+            target.isAccessible = true
+            val current = target.get(civ)
+            if (Modifier.isFinal(target.modifiers)) {
+                if (current is MutableCollection<*>) current.clear()
+                else if (current is MutableMap<*, *>) current.clear()
+                continue
+            }
+            val defaultField = findField(defaults.javaClass, name) ?: continue
+            defaultField.isAccessible = true
+            val defaultValue = defaultField.get(defaults)
+            target.set(civ, when (defaultValue) {
+                is MutableMap<*, *> -> HashMap<Any?, Any?>()
+                is MutableSet<*> -> HashSet<Any?>()
+                is MutableList<*> -> ArrayList<Any?>()
+                else -> defaultValue
+            })
         }
-        if (reset.size != 0) json().readFields(civ, reset)
+    }
+
+    private fun findField(type: Class<*>, name: String): java.lang.reflect.Field? {
+        var current: Class<*>? = type
+        while (current != null) {
+            try {
+                return current.getDeclaredField(name)
+            } catch (_: NoSuchFieldException) {
+                current = current.superclass
+            }
+        }
+        return null
     }
 
     private fun updateRecordedProximities(gameInfo: GameInfo, snapshot: SimultaneousTurnComponentSnapshot) {

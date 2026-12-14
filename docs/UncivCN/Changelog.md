@@ -9,6 +9,7 @@ outline: [2, 2]
 
 ### Player-facing
 
+- Nullable civilization fields such as city-state resources now reset during simultaneous-turn replay.
 - Legacy full snapshots now clear removed fields in simultaneous turns.
 - Fixed simultaneous-turn replay retaining old nullable values such as a city-state ally.
 - Invalid tile snapshots no longer partially apply simultaneous-turn state changes.

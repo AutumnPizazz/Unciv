@@ -31,6 +31,26 @@ import org.luaj.vm2.LuaValue
 @RunWith(BaseTestRunner::class)
 class SimultaneousTurnOperationsTest {
     @Test
+    fun nullableCityStateFieldsResetToNull() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val start = fixture.gameInfo.apply { setTransients() }
+        start.getCivilization(rome.civID).cityStateResource = "Iron"
+        start.getCivilization(rome.civID).cityStateUniqueUnit = "Swordsman"
+        val observer = start.clone().apply { setTransients() }
+        val local = start.clone().apply { setTransients() }
+        local.getCivilization(rome.civID).cityStateResource = null
+        local.getCivilization(rome.civID).cityStateUniqueUnit = null
+        val result = SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.Diplomacy, start, local)!!
+        assertEquals("Iron", observer.getCivilization(rome.civID).cityStateResource)
+        assertEquals("Swordsman", observer.getCivilization(rome.civID).cityStateUniqueUnit)
+        val operation = SimultaneousTurnOperation(type = "state.Diplomacy", payload = json().toJson(result))
+        assertNull("${result.civilizations.map { it.changedFields to it.after }}", SimultaneousTurnReplay.applyOrExplain(observer, operation))
+        assertNull(observer.getCivilization(rome.civID).cityStateResource)
+        assertNull(observer.getCivilization(rome.civID).cityStateUniqueUnit)
+    }
+
+    @Test
     fun legacyFullCivilizationSnapshotClearsFieldsResetToTheirDefaults() {
         val fixture = TestGame().apply { makeHexagonalMap(3) }
         val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)

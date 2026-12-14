@@ -494,6 +494,9 @@ object SimultaneousTurnOperations {
                 ?.toJson(JsonWriter.OutputType.json) ?: return full
             val exactAfter = afterFieldJson ?: serializeField(afterComponent ?: return full, name)
                 ?.toJson(JsonWriter.OutputType.json) ?: return full
+            // A nullable field that became null needs the full-object path; libgdx cannot write an
+            // explicit null back with readFields, so replay resets it from the full snapshot instead.
+            if (exactBefore == "null" || exactAfter == "null") return full
             changedFields.add(name)
             if (beforePartial.length > 1) beforePartial.append(',')
             beforePartial.append('"').append(name).append("\":").append(exactBefore)
