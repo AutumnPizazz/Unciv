@@ -70,7 +70,8 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          - macos-latest
+          # The desktop JAR is cross-platform and only the Ubuntu artifact is uploaded.
+          # macOS runners can stay queued for a long time on capacity constraints.
           - windows-latest
         java_version:
           - 21
