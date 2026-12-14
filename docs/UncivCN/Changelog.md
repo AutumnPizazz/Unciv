@@ -9,6 +9,7 @@ outline: [2, 2]
 
 ### Player-facing
 
+- Simultaneous turns now merge votes by voter and global mod variables by key.
 - Simultaneous purchases and subsequent orders for new units no longer block settlement.
 - Fixed simultaneous turns attributing orders to the wrong player when two players chose the same nation.
 - Simultaneous turns now detect conflicting orders for units and tiles on either coordinate axis.

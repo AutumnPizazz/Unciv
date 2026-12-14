@@ -31,6 +31,58 @@ import org.luaj.vm2.LuaValue
 @RunWith(BaseTestRunner::class)
 class SimultaneousTurnOperationsTest {
     @Test
+    fun independentGlobalVariablesMergeButConflictingWritesAreAtomic() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val start = fixture.gameInfo.apply { setTransients() }
+        start.variables["old"] = 2
+        fun record(change: (GameInfo) -> Unit): SimultaneousTurnOperation {
+            val local = start.clone().apply { setTransients() }
+            change(local)
+            val result = SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.Event, start, local)!!
+            return SimultaneousTurnOperation(type = "state.Event", payload = json().toJson(result))
+        }
+        val add = record { it.variables["new"] = 4 }
+        val remove = record { it.variables.remove("old") }
+        val conflict = record {
+            it.variables["old"] = 3
+            it.variables["extra"] = 1
+        }
+        assertNull(SimultaneousTurnReplay.applyOrExplain(start, add))
+        assertNull(SimultaneousTurnReplay.applyOrExplain(start, remove))
+        assertEquals(SimultaneousTurnFailureReason.WorldChanged, SimultaneousTurnReplay.applyOrExplain(start, conflict))
+        assertEquals(mapOf("new" to 4), start.variables)
+        val keys = RealtimeTurnActions.requestFor(remove).conflictKeys
+        assertTrue(keys.intersect(RealtimeTurnActions.requestFor(add).conflictKeys.toSet()).isEmpty())
+        assertTrue(RealtimeTurnActions.requestFor(conflict).conflictKeys.containsAll(keys))
+    }
+
+    @Test
+    fun independentWorldCongressVotesIncludeAbstentionsAndRejectDuplicateVotes() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        for (name in listOf("Rome", "Egypt")) fixture.addCiv(fixture.ruleset.nations.getValue(name), isPlayer = true)
+        val start = fixture.gameInfo.apply { setTransients() }
+        fun vote(voter: String, candidate: String?): SimultaneousTurnOperation {
+            val local = start.clone().apply { setTransients() }
+            local.getCivilization(voter).diplomaticVoteForCiv(candidate)
+            val result = SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.WorldCongressVote, start, local)!!
+            return SimultaneousTurnOperation(playerId = voter, type = "state.WorldCongressVote", payload = json().toJson(result))
+        }
+        val vote = vote("Rome", "Egypt")
+        val abstain = vote("Egypt", null)
+        val duplicate = vote("Egypt", "Rome")
+        for (operations in listOf(listOf(vote, abstain), listOf(abstain, vote))) {
+            val settled = start.clone().apply { setTransients() }
+            for (operation in operations) assertNull(SimultaneousTurnReplay.applyOrExplain(settled, operation))
+            assertEquals(SimultaneousTurnFailureReason.WorldChanged, SimultaneousTurnReplay.applyOrExplain(settled, duplicate))
+            assertEquals(mapOf("Rome" to "Egypt", "Egypt" to null), settled.diplomaticVictoryVotesCast)
+        }
+        val keys = RealtimeTurnActions.requestFor(abstain).conflictKeys
+        assertTrue(keys.intersect(RealtimeTurnActions.requestFor(vote).conflictKeys.toSet()).isEmpty())
+        assertEquals(keys, RealtimeTurnActions.requestFor(duplicate).conflictKeys)
+    }
+
+    @Test
     fun simultaneousPurchasesKeepFollowUpOrdersForRenumberedUnits() {
         val fixture = TestGame().apply { makeHexagonalMap(6) }
         val start = fixture.gameInfo

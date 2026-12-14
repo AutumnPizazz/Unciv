@@ -94,6 +94,23 @@ data class SimultaneousTurnGlobalState(
     val variables: Map<String, Int> = HashMap()
 )
 
+/** A present null is an abstention, distinct from a player who hasn't voted. */
+internal class SimultaneousTurnMapChange<T>(private val before: Map<String, T>, private val after: Map<String, T>) {
+    val keys = (before.keys + after.keys).filter { !matches(after, it) }
+
+    private fun matches(current: Map<String, T>, key: String) =
+        current.containsKey(key) == before.containsKey(key) && current[key] == before[key]
+
+    fun compatibleWith(current: Map<String, T>) = keys.all { matches(current, it) }
+
+    fun applyTo(current: MutableMap<String, T>) {
+        for (key in keys) {
+            if (key in after) current[key] = after.getValue(key)
+            else current.remove(key)
+        }
+    }
+}
+
 data class SimultaneousTurnLuaStoreChange(
     val modName: String = "",
     val key: String = "",

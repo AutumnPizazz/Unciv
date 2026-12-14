@@ -199,7 +199,11 @@ object SimultaneousTurnReplay {
             SimultaneousTurnGlobalState::class.java, result.globalAfter
         )
         val currentGlobal = SimultaneousTurnOperations.currentGlobalState(gameInfo)
-        if (!globalStateCompatible(currentGlobal, globalBefore, globalAfter))
+        val votes = SimultaneousTurnMapChange(globalBefore.diplomaticVictoryVotesCast, globalAfter.diplomaticVictoryVotesCast)
+        val variables = SimultaneousTurnMapChange(globalBefore.variables, globalAfter.variables)
+        if (globalAfter.lastUnitId < globalBefore.lastUnitId || currentGlobal.lastUnitId < globalBefore.lastUnitId ||
+            !votes.compatibleWith(currentGlobal.diplomaticVictoryVotesCast) || !variables.compatibleWith(currentGlobal.variables) ||
+            (globalBefore.unitNamesTaken != globalAfter.unitNamesTaken && currentGlobal.unitNamesTaken != globalBefore.unitNamesTaken))
             return SimultaneousTurnFailureReason.WorldChanged
         for (change in result.luaStoreChanges) {
             if (gameInfo.modLuaStorage[change.modName]?.get(change.key) != change.before)
@@ -273,17 +277,11 @@ object SimultaneousTurnReplay {
         // Only write back the fields this operation actually changed. Writing all of them
         // unconditionally would roll back fields that an earlier operation in the same settlement
         // pass had already changed (they are unchanged from this operation's point of view).
-        if (globalBefore.diplomaticVictoryVotesCast != globalAfter.diplomaticVictoryVotesCast) {
-            gameInfo.diplomaticVictoryVotesCast.clear()
-            gameInfo.diplomaticVictoryVotesCast.putAll(globalAfter.diplomaticVictoryVotesCast)
-        }
+        votes.applyTo(gameInfo.diplomaticVictoryVotesCast)
+        variables.applyTo(gameInfo.variables)
         if (globalBefore.unitNamesTaken != globalAfter.unitNamesTaken) {
             gameInfo.unitNamesTaken.clear()
             gameInfo.unitNamesTaken.addAll(globalAfter.unitNamesTaken)
-        }
-        if (globalBefore.variables != globalAfter.variables) {
-            gameInfo.variables.clear()
-            gameInfo.variables.putAll(globalAfter.variables)
         }
         if (globalBefore.lastUnitId != globalAfter.lastUnitId)
             gameInfo.setLastUnitIdForSimultaneousTurns(
@@ -451,27 +449,6 @@ object SimultaneousTurnReplay {
             if (items != null && items.isArray && items.size == 0) return items
         }
         return value
-    }
-
-    /**
-     * A global-state operation may only be applied while the fields it actually changes still hold
-     * their before-value. Fields it does not touch may already have been changed by another
-     * player's operation replayed earlier in this settlement pass, so they must not invalidate this
-     * one -- the previous "current != before && current != after" check rejected the second of two
-     * same-turn global operations, and WorldScreen's `check(failedOperations.isEmpty())` then
-     * aborted the turn forever.
-     */
-    private fun globalStateCompatible(
-        current: SimultaneousTurnGlobalState,
-        before: SimultaneousTurnGlobalState,
-        after: SimultaneousTurnGlobalState
-    ): Boolean {
-        if (after.lastUnitId < before.lastUnitId || current.lastUnitId < before.lastUnitId) return false
-        if (before.diplomaticVictoryVotesCast != after.diplomaticVictoryVotesCast &&
-            current.diplomaticVictoryVotesCast != before.diplomaticVictoryVotesCast) return false
-        if (before.unitNamesTaken != after.unitNamesTaken && current.unitNamesTaken != before.unitNamesTaken) return false
-        if (before.variables != after.variables && current.variables != before.variables) return false
-        return true
     }
 
     private fun applyAttack(

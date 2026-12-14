@@ -91,13 +91,13 @@ object RealtimeTurnActions {
         for (religion in result.religions) keys += "religion:${religion.key}"
         for (change in result.luaStoreChanges) keys += "lua:${change.modName}:${change.key}"
         if (result.globalBefore != result.globalAfter) {
-            val before = JsonReader().parse(result.globalBefore)
-            val after = JsonReader().parse(result.globalAfter)
+            val before = json().fromJson(SimultaneousTurnGlobalState::class.java, result.globalBefore)
+            val after = json().fromJson(SimultaneousTurnGlobalState::class.java, result.globalAfter)
             // Settlement remaps newly allocated IDs per owner. The counter itself is not an exclusive target.
-            for (field in listOf("diplomaticVictoryVotesCast", "unitNamesTaken", "variables")) {
-                if (before.get(field)?.toJson(JsonWriter.OutputType.json) != after.get(field)?.toJson(JsonWriter.OutputType.json))
-                    keys += "global:$field"
-            }
+            if (before.unitNamesTaken != after.unitNamesTaken) keys += "global:unitNamesTaken"
+            val votes = SimultaneousTurnMapChange(before.diplomaticVictoryVotesCast, after.diplomaticVictoryVotesCast)
+            for (voter in votes.keys) keys += "global:diplomaticVictoryVotesCast:$voter"
+            for (key in SimultaneousTurnMapChange(before.variables, after.variables).keys) keys += "global:variables:$key"
         }
         return keys
     }
