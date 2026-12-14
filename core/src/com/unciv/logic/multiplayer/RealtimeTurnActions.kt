@@ -56,7 +56,13 @@ object RealtimeTurnActions {
         return try {
             val payload = JsonReader().parse(operation.payload)
             when {
-                SimultaneousTurnOperations.isStateOperationType(operation.type) -> stateConflictKeys(payload)
+                SimultaneousTurnOperations.isStateOperationType(operation.type) ->
+                    stateConflictKeys(payload).ifEmpty {
+                        // Popup and proximity-only changes merge and claim no shared target.
+                        // Still send a non-empty, player-scoped key so two such actions never conflict.
+                        if (operation.playerId.isEmpty()) setOf("global")
+                        else setOf("local:${operation.playerId}")
+                    }
                 operation.type == "unit.move" -> unitKeys(payload) + tileKeys(payload, "fromX", "fromY", "toX", "toY")
                 operation.type == "unit.swap" -> unitKeys(payload) + tileKeys(payload, "fromX", "fromY", "toX", "toY")
                 operation.type == "unit.attack" -> attackKeys(payload)
@@ -72,12 +78,16 @@ object RealtimeTurnActions {
         val result = json().fromJson(SimultaneousTurnGameStateResult::class.java, payload.toJson(JsonWriter.OutputType.json))
         val keys = sortedSetOf<String>()
         for (civ in result.civilizations) {
+            // Older operations have no changedFields list; derive it so a legacy full snapshot
+            // that only changed local popups does not claim the whole civilization either.
+            val changedFields = if (civ.changedFields.isNotEmpty()) civ.changedFields
+                else changedFieldNames(civ.before, civ.after)
             // The explored bounds are independent of diplomacy and other civilization state.
-            if ("exploredRegion" in civ.changedFields) keys += "exploration:${civ.key}"
-            // Proximity is recalculated from city locations after replay. Founding a city
-            // must not claim the governments of all the other civilizations on the map.
-            if (civ.changedFields.isEmpty() || civ.changedFields.any {
-                it != "exploredRegion" && it != SimultaneousTurnOperations.proximityField
+            if ("exploredRegion" in changedFields) keys += "exploration:${civ.key}"
+            // Proximity is recalculated from city locations after replay. Popups are merged
+            // locally. Founding a city or informing another player must not claim their government.
+            if (changedFields.isEmpty() || changedFields.any {
+                it != "exploredRegion" && it != SimultaneousTurnOperations.proximityField && it != "popupAlerts"
             })
                 keys += "civ:${civ.key}"
         }
@@ -100,6 +110,23 @@ object RealtimeTurnActions {
             for (key in SimultaneousTurnMapChange(before.variables, after.variables).keys) keys += "global:variables:$key"
         }
         return keys
+    }
+
+    private fun changedFieldNames(beforeJson: String?, afterJson: String?): List<String> {
+        if (beforeJson == null || afterJson == null) return emptyList()
+        return try {
+            val before = JsonReader().parse(beforeJson)
+            val after = JsonReader().parse(afterJson)
+            val names = LinkedHashSet<String>()
+            for (field in before) names.add(field.name)
+            for (field in after) names.add(field.name)
+            names.filter { name ->
+                before.get(name)?.toJson(JsonWriter.OutputType.json) !=
+                    after.get(name)?.toJson(JsonWriter.OutputType.json)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun addUnitKeys(tileJSON: String?, keys: MutableSet<String>) {

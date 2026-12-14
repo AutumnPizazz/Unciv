@@ -31,6 +31,34 @@ import org.luaj.vm2.LuaValue
 @RunWith(BaseTestRunner::class)
 class SimultaneousTurnOperationsTest {
     @Test
+    fun popupOnlyChangesMergeWithoutBlockingAnotherPlayersAction() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val egypt = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        rome.playerId = "player-a"
+        egypt.playerId = "player-b"
+        val start = fixture.gameInfo.apply { setTransients() }
+        for (civ in start.civilizations) civ.popupAlerts.clear()
+        fun popup(player: String, target: Civilization, alert: AlertType): SimultaneousTurnOperation {
+            val local = start.clone().apply { setTransients() }
+            local.getCivilization(target.civID).popupAlerts.add(PopupAlert(alert, ""))
+            val result = SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.Event, start, local)!!
+            return SimultaneousTurnOperation(playerId = player, type = "state.Event", payload = json().toJson(result))
+        }
+        val first = popup(rome.playerId, egypt, AlertType.FirstContact)
+        val second = popup(egypt.playerId, egypt, AlertType.GoldenAge)
+        val firstKeys = RealtimeTurnActions.conflictKeys(listOf(first))
+        val secondKeys = RealtimeTurnActions.conflictKeys(listOf(second))
+        assertTrue("$firstKeys vs $secondKeys", firstKeys.intersect(secondKeys.toSet()).isEmpty())
+        for (operations in listOf(listOf(first, second), listOf(second, first))) {
+            val settled = start.clone().apply { setTransients() }
+            assertEquals(emptyList<SimultaneousTurnFailedOperation>(), SimultaneousTurnReplay.replayOrExplain(settled, operations))
+            assertEquals(setOf(AlertType.FirstContact, AlertType.GoldenAge),
+                settled.getCivilization(egypt.civID).popupAlerts.map { it.type }.toSet())
+        }
+    }
+
+    @Test
     fun independentGlobalVariablesMergeButConflictingWritesAreAtomic() {
         val fixture = TestGame().apply { makeHexagonalMap(3) }
         fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)

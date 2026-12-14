@@ -9,6 +9,7 @@ outline: [2, 2]
 
 ### Player-facing
 
+- Fixed popup-only changes blocking other players in simultaneous turns.
 - Reconnecting no longer uploads duplicate simultaneous-turn actions from overlapping local logs.
 - Fixed mismatched live unit IDs when players buy several units in simultaneous turns.
 - Simultaneous turns now merge votes by voter and global mod variables by key.
