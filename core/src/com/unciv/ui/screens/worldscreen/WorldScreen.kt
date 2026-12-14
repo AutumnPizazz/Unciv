@@ -28,6 +28,7 @@ import com.unciv.logic.multiplayer.SimultaneousTurnFailedOperation
 import com.unciv.logic.multiplayer.SimultaneousTurnFailureReason
 import com.unciv.logic.multiplayer.SimultaneousTurnGameStateResult
 import com.unciv.logic.multiplayer.SimultaneousTurnOperation
+import com.unciv.logic.multiplayer.SimultaneousTurnOperationLog
 import com.unciv.logic.multiplayer.SimultaneousTurnOperationUploadQueue
 import com.unciv.logic.multiplayer.SimultaneousTurnOperationRejectedException
 import com.unciv.logic.multiplayer.SimultaneousTurnOperations
@@ -163,10 +164,9 @@ class WorldScreen(
 
     private val reusedSimultaneousTurn = restoreState?.simultaneousTurn?.takeIf { it.gameInfo === gameInfo }
     @Transient
-    private val simultaneousTurnOperations = ArrayList(reusedSimultaneousTurn?.appliedOperations.orEmpty())
-    private val simultaneousTurnLocalOperationSequences = HashSet(
-        reusedSimultaneousTurn?.appliedOperations.orEmpty().map { it.sequence }
-    )
+    private val simultaneousTurnOperations = SimultaneousTurnOperationLog(viewingCiv.playerId).apply {
+        restore(reusedSimultaneousTurn?.appliedOperations.orEmpty())
+    }
     private val simultaneousTurnOperationsLock = Any()
     private val realtimeTurnSyncMutex = Mutex()
     private val realtimeTurnReplay = reusedSimultaneousTurn?.replay ?: SimultaneousTurnReplay.LiveTurn(gameInfo)
@@ -269,8 +269,7 @@ class WorldScreen(
                         ToastPopup("Could not save actions locally. Wait for sync before leaving the game.".tr(), this, 5000)
                 }
             }
-            simultaneousTurnOperations.addAll(operations)
-            simultaneousTurnLocalOperationSequences.addAll(operations.map { it.sequence })
+            simultaneousTurnOperations.recordLocal(operations)
             simultaneousTurnOperationUploader.enqueueBatch(operations)
         }
     }
@@ -351,9 +350,7 @@ class WorldScreen(
 
     /** Returns a stable snapshot for a future settlement worker. */
     fun getSimultaneousTurnOperations(): List<SimultaneousTurnOperation> =
-        synchronized(simultaneousTurnOperationsLock) {
-            SimultaneousTurnOperations.merge(emptyList(), simultaneousTurnOperations)
-        }
+        simultaneousTurnOperations.snapshot()
      // only this class is allowed to make changes
 
     /** Indicates that a game failed to upload, and needs to be uploaded */
@@ -1497,7 +1494,7 @@ class WorldScreen(
                     applyRealtimeTurnFeed(restored, initialRestore = true)
                     gameInfo.nextSimultaneousOperationSequence = maxOf(
                         gameInfo.nextSimultaneousOperationSequence,
-                        (getSimultaneousTurnOperations().maxOfOrNull { it.sequence } ?: 0L) + 1
+                        (simultaneousTurnOperations.maxLocalSequence() ?: 0L) + 1
                     )
                     simultaneousTurnOperationsRestored = true
                     shouldUpdate = true
@@ -1566,26 +1563,16 @@ class WorldScreen(
                         break@actionLoop
                     }
                     if (operation.playerId == playerId) ownOperations += operation
-                    val alreadyAppliedLocally = operation.playerId == playerId &&
-                        operation.sequence in simultaneousTurnLocalOperationSequences
-                    if (alreadyAppliedLocally) continue
+                    if (simultaneousTurnOperations.isAppliedLocally(operation)) continue
                     val reason = realtimeTurnReplay.apply(operation)
                     if (reason != null) {
                         failures += SimultaneousTurnFailedOperation(operation, reason)
                         break@actionLoop
                     }
-                    if (operation.playerId == playerId)
-                        simultaneousTurnLocalOperationSequences += operation.sequence
+                    simultaneousTurnOperations.recordApplied(operation)
                 }
             }
             lastRealtimeTurnServerSequence = maxOf(lastRealtimeTurnServerSequence, action.sequence)
-        }
-        synchronized(simultaneousTurnOperationsLock) {
-            val existing = simultaneousTurnOperations.toList()
-            simultaneousTurnOperations.clear()
-            simultaneousTurnOperations.addAll(
-                SimultaneousTurnOperations.merge(existing, ownOperations)
-            )
         }
         if (ownOperations.isNotEmpty()) {
             gameInfo.nextSimultaneousOperationSequence = maxOf(

@@ -31,6 +31,48 @@ import org.luaj.vm2.LuaValue
 @RunWith(BaseTestRunner::class)
 class SimultaneousTurnOperationsTest {
     @Test
+    fun operationLogKeepsPeerChangesWhenCheckingForUnrecordedState() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val egypt = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        rome.playerId = "player-a"
+        egypt.playerId = "player-b"
+        val turnStart = fixture.gameInfo.apply { setTransients() }
+        fun changeLocal(owner: Civilization, key: String, value: Int): Pair<GameInfo, SimultaneousTurnOperation> {
+            val before = turnStart.clone().apply { setTransients() }
+            val after = turnStart.clone().apply { setTransients() }
+            after.getCivilization(owner.civID).variables[key] = value
+            val result = SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.Event, before, after)!!
+            return after to SimultaneousTurnOperation(
+                playerId = owner.playerId, type = "state.Event", payload = json().toJson(result)
+            )
+        }
+        val (localState, localOperation) = changeLocal(rome, "local", 1)
+        val (_, peerOperation) = changeLocal(egypt, "peer", 2)
+        val live = localState.clone().apply { setTransients() }
+        val log = SimultaneousTurnOperationLog(rome.playerId)
+        log.recordLocal(listOf(localOperation))
+        assertNull(SimultaneousTurnReplay.applyOrExplain(live, peerOperation))
+        log.recordApplied(peerOperation)
+        assertEquals(listOf(localOperation, peerOperation), log.snapshot())
+        assertTrue(log.isAppliedLocally(localOperation))
+        assertFalse(log.isAppliedLocally(peerOperation.copy(sequence = 0)))
+        assertNull(
+            "peer operations applied live must not look like unrecorded local changes",
+            SimultaneousTurnOperations.diffUnrecordedState(turnStart, live, log.snapshot())
+        )
+
+        val restored = SimultaneousTurnOperationLog(rome.playerId)
+        restored.restore(log.snapshot())
+        assertEquals(log.snapshot(), restored.snapshot())
+        assertTrue(restored.isAppliedLocally(localOperation))
+        assertFalse(
+            "another player's sequence number must not suppress a local operation",
+            restored.isAppliedLocally(peerOperation)
+        )
+    }
+
+    @Test
     fun nullableCityStateFieldsResetToNull() {
         val fixture = TestGame().apply { makeHexagonalMap(3) }
         val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
