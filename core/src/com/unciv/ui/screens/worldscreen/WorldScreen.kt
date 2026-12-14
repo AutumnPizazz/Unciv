@@ -42,6 +42,7 @@ import com.unciv.logic.multiplayer.storage.MultiplayerTurnActionConflictExceptio
 import com.unciv.logic.trade.TradeEvaluation
 import com.unciv.models.TutorialTrigger
 import com.unciv.models.UnitActionType
+import com.unciv.models.metadata.GameSettings
 import com.unciv.models.metadata.GameSetupInfo
 import com.unciv.models.ruleset.tile.ResourceType
 import com.unciv.models.ruleset.unique.UniqueType
@@ -766,8 +767,7 @@ class WorldScreen(
 
             minimapWrapper.update(getGameViewConsideringForOfWar().civView.getCiv())
             bottomTileInfoTable.update(getGameViewConsideringForOfWar().civView, mapHolder.selectedTile)
-            bottomTileInfoTable.x = stage.width - bottomTileInfoTable.width
-            bottomTileInfoTable.y = if (game.settings.showMinimap) minimapWrapper.height + 5f else 0f
+            bottomTileInfoTable.setPosition()
 
             battleTable.update()
         }
@@ -796,7 +796,7 @@ class WorldScreen(
         if (uiEnabled) {
             // UnitActionsTable measures geometry (its own y, techPolicyAndDiplomacy and fogOfWarButton), so call update this late
             unitActionsTable.y = bottomUnitTable.height
-            unitActionsTable.update(bottomUnitTable.selectedUnit?.getUnit())
+            unitActionsTable.update(bottomUnitTable.selectedUnit)
         }
 
         // If the game has ended, lets stop AutoPlay
@@ -832,8 +832,7 @@ class WorldScreen(
         if (uiEnabled) tutorialTaskTable.update()
 
         val coveredNotificationsTop = stage.height - statusButtons.y
-        val coveredNotificationsBottom = (bottomTileInfoTable.height + bottomTileInfoTable.y)
-//                (if (game.settings.showMinimap) minimapWrapper.height else 0f)
+        val coveredNotificationsBottom = bottomTileInfoTable.getCoveredNotificationsBottom()
         notificationsScroll.update(viewingCiv.notifications, coveredNotificationsTop, coveredNotificationsBottom)
 
         val posZoomFromRight = if (game.settings.showMinimap) minimapWrapper.width

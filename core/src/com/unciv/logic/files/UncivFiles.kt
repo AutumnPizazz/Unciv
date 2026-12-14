@@ -26,8 +26,13 @@ import com.unciv.logic.HasGameInfoSerializationVersion
 import com.unciv.utils.Log
 import com.unciv.utils.debug
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.InputStream
 import java.io.Writer
+import kotlin.random.Random
 
 const val SAVE_FILES_FOLDER = "SaveFiles"
 private const val MULTIPLAYER_FILES_FOLDER = "MultiplayerGames"
@@ -560,7 +565,7 @@ class Autosaves(val files: UncivFiles) {
 
     private companion object {
         // Even after recreating the game, its previous writer can still use the same save directory.
-        val writeLock = Any()
+        val writeLock = Mutex()
     }
 
     @Volatile
@@ -592,42 +597,52 @@ class Autosaves(val files: UncivFiles) {
         return job
     }
 
-    // Include the synchronous console writer and keep the lock through backup and cleanup.
-    fun autoSave(gameInfo: GameInfo, nextTurn: Boolean = false) = synchronized(writeLock) {
-        // "Forbid reload": never write a local copy of an online multiplayer game to the autosave
-        // slot - loading such a copy would bypass the local-snapshot mechanism and allow redoing the turn.
-        // The local snapshot (LocalSnapshotHandler) covers crash recovery instead.
-        if (gameInfo.gameParameters.isOnlineMultiplayer && gameInfo.gameParameters.forbidReload) return@synchronized
-        // get GameSettings to check the maxAutosavesStored in the autoSave function
-        val settings = files.getGeneralSettings()
+    /** Synchronous, blocking variant of [requestAutoSave] for Dev Console use only */
+    fun autoSaveForDevConsole(gameInfo: GameInfo) {
+        Concurrency.runBlocking {
+            autoSave(gameInfo)
+        }
+    }
 
+    private suspend fun autoSave(gameInfo: GameInfo, nextTurn: Boolean = false) = writeLock.withLock {
+        // Forbid-reload games use the local snapshot for crash recovery.
+        if (gameInfo.gameParameters.isOnlineMultiplayer && gameInfo.gameParameters.forbidReload) return@withLock
         // Write to a temp file first and move it over the real one when complete,
         // so a thread dying mid-save can't leave a truncated Autosave behind
         val autosaveFile = files.getSave(AUTOSAVE_FILE_NAME)
-        val tempFile = autosaveFile.sibling("$AUTOSAVE_FILE_NAME.$TEMP_FILE_EXTENSION")
+        // Two autosaves can run at once (e.g. Next turn pressed quickly), so each gets its own temp file
+        val tempFile = autosaveFile.sibling("$AUTOSAVE_FILE_NAME-${Random.nextLong().toULong().toString(16)}.$TEMP_FILE_EXTENSION")
         try {
             files.saveGame(gameInfo, tempFile)
-            tempFile.moveTo(autosaveFile)
+            currentCoroutineContext().ensureActive()
+            tempFile.renameOrMove(autosaveFile)
         } catch (oom: OutOfMemoryError) {
             Log.error("Ran out of memory during autosave", oom)
-            tempFile.delete()
-            return@synchronized  // not much we can do here
+            return@withLock  // not much we can do here
+        } finally {
+            if (tempFile.exists()) tempFile.delete()
         }
 
-        if (!nextTurn) return@synchronized
+        if (!nextTurn) return@withLock
+        currentCoroutineContext().ensureActive()
 
         // keep auto-saves for the last `settings.maxAutosavesStored` turns
         val newAutosaveFile = files.pathToFileHandle(SAVE_FILES_FOLDER)
             .child("$AUTOSAVE_FILE_NAME-${gameInfo.currentPlayer}-${gameInfo.turns}")
         files.getSave(AUTOSAVE_FILE_NAME).copyTo(newAutosaveFile)
 
+        // get GameSettings to check the maxAutosavesStored in the autoSave function
+        val settings = files.getGeneralSettings()
         purgeOldAutosaves(settings.maxAutosavesStored)
     }
 
     private fun purgeOldAutosaves(maxAutosavesStored: Int) {
-        // Leftover of an interrupted autosave - getSaves hides these, so delete explicitly
-        val tempFile = files.getSave(AUTOSAVE_FILE_NAME).sibling("$AUTOSAVE_FILE_NAME.$TEMP_FILE_EXTENSION")
-        if (tempFile.exists()) tempFile.delete()
+        // Leftovers of interrupted autosaves - getSaves hides these, so delete explicitly.
+        // Skip recent ones, which may belong to an autosave still being written.
+        files.getSave(AUTOSAVE_FILE_NAME).parent().list()
+            .filter { it.extension() == TEMP_FILE_EXTENSION && it.name().startsWith("$AUTOSAVE_FILE_NAME-") }
+            .filter { System.currentTimeMillis() - it.lastModified() > 60_000 }
+            .forEach { it.delete() }
 
         // Since the latest numbered autosave is a copy of the un-numbered autosave file,
         // we add 1 so `maxAutosavesStored` numbered files AND the un-numbered one are kept (see #12790).

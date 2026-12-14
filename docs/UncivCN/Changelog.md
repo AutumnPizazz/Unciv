@@ -13,6 +13,16 @@ outline: [2, 2]
 - Revealing tiles in simultaneous turns no longer blocks other players from moving on them.
 - The turn button now shows when action replay blocks synchronization.
 - Fixed false conflicts when founding cities or moving after another player's action in simultaneous turns.
+- Drag the tile info panel to switch positions.
+- Battle previews show the civilization owning each unit or city.
+- Idle units with movement left stay selected after an action.
+- Automated workers preserve improvements when clearing fallout.
+- Retrying an upload no longer shortens trades.
+- Offline saves with a missing game speed use the speed closest to standard.
+
+### Modders
+
+- [New uniques](/Modders/uniques) can block upgrades and specify which units city-states gift.
 
 ## 5.0.1.4 (build 1270)
 

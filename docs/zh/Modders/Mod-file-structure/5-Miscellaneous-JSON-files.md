@@ -36,7 +36,7 @@ title: 其他 JSON 文件
 | aiWonderCostModifier | Float | 1 | |
 | aiBuildingMaintenanceModifier | Float | 1 | |
 | aiUnitMaintenanceModifier | Float | 1 | |
-| aiUnitSupplyModifier | Integer | 5 | |
+| aiUnitSupplyModifier | Float | 0 | |
 | aiFreeTechs | List of Strings | 空 | 必须在 [Techs.json](/zh/Modders/Mod-file-structure/2-Civilization-related-JSON-files#techs-json) 中 |
 | aiMajorCivBonusStartingUnits | List of Strings | 空 | 与 playerBonusStartingUnits 相同的规则，请参阅上文。仅适用于 AI 主要文明 |
 | aiCityStateBonusStartingUnits | List of Strings | 空 | 与 playerBonusStartingUnits 相同的规则，请参阅上文。仅适用于城邦文明 |

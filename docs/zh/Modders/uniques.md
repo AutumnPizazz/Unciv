@@ -3262,6 +3262,10 @@ Does not apply to units destroyed by nuclear explosions, which do not count as c
 适用范围：Unit
 
 :::
+::: details Cannot upgrade
+适用范围：Unit
+
+:::
 ::: details Destroys tile improvements when attacking
 适用范围：Unit
 
@@ -4343,8 +4347,8 @@ Does not apply to units destroyed by nuclear explosions, which do not count as c
 
 :::
 ## CityState uniques（城邦词条）
-::: details Provides military units every ≈[positiveAmount] turns
-示例："Provides military units every ≈[3] turns"
+::: details Provides [baseUnitFilter] units every ≈[positiveAmount] turns
+示例："Provides [Melee] units every ≈[3] turns"
 
 适用范围：CityState
 

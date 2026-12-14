@@ -52,7 +52,7 @@ class SimultaneousTurnMapActionsTest {
         val turnStart = fixture.turnStart()
         val overlay = ConnectRoadOverlayButtonData(fixture.view.getMapUnitView(worker), fixture.view.getTile(destination))
 
-        invokeCallback(overlay, "connectRoadToTargetTile", fixture.holder, worker, destination.position)
+        invokeCallback(overlay, "connectRoadToTargetTile", fixture.holder, overlay.unitView, overlay.tileView)
 
         fixture.replay(turnStart, UnitActionType.Automate.name)
         val replayed = turnStart.tileMap[origin.position].civilianUnit!!

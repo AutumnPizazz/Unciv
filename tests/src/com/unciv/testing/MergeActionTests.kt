@@ -587,7 +587,7 @@ class MergeActionTests {
 
             buildings["Palace"] = Building().apply {
                 name = "Palace"
-                isNationalWonder = true
+                buildingType = Building.BuildingType.NationalWonder.text
                 cost = 0
                 production = 3f
                 science = 3f
@@ -626,7 +626,7 @@ class MergeActionTests {
         // Palace must be preserved exactly as it was
         Assert.assertTrue("Palace must exist", base.buildings.containsKey("Palace"))
         val palace = base.buildings["Palace"]!!
-        Assert.assertTrue("isNationalWonder preserved", palace.isNationalWonder)
+        Assert.assertTrue("isNationalWonder preserved", palace.type == Building.BuildingType.NationalWonder)
         Assert.assertEquals("cost preserved", 0, palace.cost)
         Assert.assertEquals("production preserved", 3f, palace.production)
         Assert.assertEquals("science preserved", 3f, palace.science)
@@ -652,7 +652,7 @@ class MergeActionTests {
             mods.add("Civ V - Gods & Kings")  // Simulates G&K being loaded
 
             buildings["Palace"] = Building().apply {
-                name = "Palace"; isNationalWonder = true; cost = 0
+                name = "Palace"; buildingType = Building.BuildingType.NationalWonder.text; cost = 0
                 production = 3f; science = 3f; gold = 3f; culture = 1f
                 cityStrength = 2.5
                 uniques = arrayListOf("Indicates the capital city")
@@ -692,7 +692,7 @@ class MergeActionTests {
         Assert.assertEquals("Should have exactly 2 uniques", 2, palace.uniques.size)
 
         // Critical fields untouched
-        Assert.assertTrue("isNationalWonder", palace.isNationalWonder)
+        Assert.assertTrue("isNationalWonder", palace.type == Building.BuildingType.NationalWonder)
         Assert.assertEquals("cost", 0, palace.cost)
     }
 
@@ -747,7 +747,7 @@ class MergeActionTests {
                 mods.add("MyBaseRuleset")
 
                 buildings["Palace"] = Building().apply {
-                    name = "Palace"; isNationalWonder = true; cost = 0
+                    name = "Palace"; buildingType = Building.BuildingType.NationalWonder.text; cost = 0
                     production = 3f; science = 3f; gold = 3f; culture = 1f
                     cityStrength = 2.5
                     uniques = arrayListOf("Indicates the capital city")
@@ -810,7 +810,7 @@ class MergeActionTests {
 
         // Check Palace — ALL critical properties must survive
         val palace = gnk.buildings["Palace"]!!
-        Assert.assertTrue("isNationalWonder must stay true", palace.isNationalWonder)
+        Assert.assertTrue("isNationalWonder must stay true", palace.type == Building.BuildingType.NationalWonder)
         Assert.assertEquals("cost must stay 0", 0, palace.cost)
         Assert.assertTrue("IndicatesCapital MUST survive the merge. Before: $uniquesBefore, After: ${palace.uniques}",
             palace.uniques.contains("Indicates the capital city"))
@@ -834,7 +834,7 @@ class MergeActionTests {
         Assert.assertEquals("2 buildings", 2, result.size)
         val palace = result.find { it.name == "Palace" }!!
         Assert.assertTrue("Palace isNationalWonder MUST be true",
-            palace.isNationalWonder)
+            palace.type == Building.BuildingType.NationalWonder)
         Assert.assertEquals("Palace cost MUST be 0", 0, palace.cost)
 
         val barracks = result.find { it.name == "Barracks" }!!
@@ -851,7 +851,7 @@ class MergeActionTests {
 
             buildings["Palace"] = Building().apply {
                 name = "Palace"
-                isNationalWonder = true
+                buildingType = Building.BuildingType.NationalWonder.text
                 cost = 0
                 production = 3f
                 science = 3f
@@ -886,7 +886,7 @@ class MergeActionTests {
         val palace = base.buildings["Palace"]!!
 
         // Critical fields preserved
-        Assert.assertTrue("isNationalWonder must remain true", palace.isNationalWonder)
+        Assert.assertTrue("isNationalWonder must remain true", palace.type == Building.BuildingType.NationalWonder)
         Assert.assertTrue("IndicatesCapital must remain",
             palace.uniques.contains("Indicates the capital city"))
 

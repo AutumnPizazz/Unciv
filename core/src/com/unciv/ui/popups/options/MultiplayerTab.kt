@@ -120,7 +120,7 @@ internal class MultiplayerTab(
 
             val password = mpSettings.getCurrentServerPassword()
             if (password != null) {
-                authStatusLabel.setText("Validating your authentication status...")
+                authStatusLabel.setText("Validating your authentication status...".tr())
                 Concurrency.run {
                     val userId = mpSettings.getUserId()
                     val authStatus = mpServer.fileStorage()

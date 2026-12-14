@@ -1,5 +1,6 @@
 package com.unciv.logic.scripting
 
+import com.unciv.models.ruleset.Building.BuildingType
 import com.unciv.Constants
 import com.unciv.logic.battle.Battle
 import com.unciv.logic.battle.BattleDamage
@@ -499,7 +500,7 @@ object LuaAPI {
         t.registerApi("civ", "getWondersBuilt", luaFunction {
             val arr = LuaTable()
             civ.cities.flatMap { it.cityConstructions.getBuiltBuildings() }
-                .filter { it.isAnyWonder() }
+                .filter { it.type != BuildingType.Building }
                 .forEachIndexed { i, b -> arr.set(LuaValue.valueOf(i + 1), LuaValue.valueOf(b.name)) }
             arr
         })
@@ -763,11 +764,11 @@ object LuaAPI {
             LuaValue.valueOf(city.cityConstructions.getBuiltBuildings().count())
         })
         t.registerApi("city", "getWonderCount", luaFunction {
-            LuaValue.valueOf(city.cityConstructions.getBuiltBuildings().count { it.isAnyWonder() })
+            LuaValue.valueOf(city.cityConstructions.getBuiltBuildings().count { it.type != BuildingType.Building })
         })
         t.registerApi("city", "getBuiltWonders", luaFunction {
             val arr = LuaTable()
-            city.cityConstructions.getBuiltBuildings().filter { it.isAnyWonder() }
+            city.cityConstructions.getBuiltBuildings().filter { it.type != BuildingType.Building }
                 .forEachIndexed { i, b -> arr.set(LuaValue.valueOf(i + 1), LuaValue.valueOf(b.name)) }
             arr
         })

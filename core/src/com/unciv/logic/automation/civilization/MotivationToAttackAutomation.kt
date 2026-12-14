@@ -16,6 +16,7 @@ import com.unciv.logic.map.BFS
 import com.unciv.logic.map.MapPathing
 import com.unciv.logic.map.tile.Tile
 import com.unciv.models.ruleset.Building
+import com.unciv.models.ruleset.Building.BuildingType
 import com.unciv.models.ruleset.nation.PersonalityValue
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.ruleset.unit.BaseUnit
@@ -176,7 +177,7 @@ object MotivationToAttackAutomation {
                 modifiers.add(Pair("About to win", 15f))
             if (construction is BaseUnit && construction.hasUnique(UniqueType.AddInCapital))
                 modifiers.add(Pair("About to win", 15f))
-            wonderCount += city.cityConstructions.getBuiltBuildings().count { it.isWonder }
+            wonderCount += city.cityConstructions.getBuiltBuildings().count { it.type == BuildingType.Wonder }
         }
 
         // The more wonders they have, the more beneficial it is to conquer them
@@ -347,12 +348,18 @@ object MotivationToAttackAutomation {
             val cityToAttackFrom = attacksGroupedByCity.key
             var cityAttackValue = 0f
 
+            // Only paths shorter than 16 tiles are accepted below, and those never leave this radius.
+            // Without the limit, a failed search covers every reachable tile on the map.
+            @Readonly
+            fun isInAttackRange(tile: Tile) = tile.aerialDistanceTo(cityToAttackFrom.getCenterTile()) < 16
+
             // We only want to calculate the best attack path and use it's value
             // Land routes are clearly better than sea routes
             for ((_, cityToAttack) in attacksGroupedByCity.value) {
                 val landAttackPath = 
                     if (UncivGame.Current.settings.useAStarPathfinding) cityToAttackFrom.getLandAttackPath(cityToAttack, maxTurns = 17)
-                    else MapPathing.getConnection(civInfo, cityToAttackFrom.getCenterTile(), cityToAttack.getCenterTile(), ::isLandTileCanMoveThrough)
+                    else MapPathing.getConnection(civInfo, cityToAttackFrom.getCenterTile(), cityToAttack.getCenterTile(),
+                        predicate = { civ, tile -> isLandTileCanMoveThrough(civ, tile) && isInAttackRange(tile) })
                 if (landAttackPath != null && landAttackPath.size < 16) {
                     attackPaths.add(landAttackPath)
                     cityAttackValue = 3f
@@ -363,7 +370,8 @@ object MotivationToAttackAutomation {
 
                 val landAndSeaAttackPath =
                     if (UncivGame.Current.settings.useAStarPathfinding) cityToAttackFrom.getAmphibiousAttackPath(cityToAttack, maxTurns = 17)
-                    else MapPathing.getConnection(civInfo, cityToAttackFrom.getCenterTile(), cityToAttack.getCenterTile(), ::isTileCanMoveThrough)
+                    else MapPathing.getConnection(civInfo, cityToAttackFrom.getCenterTile(), cityToAttack.getCenterTile(),
+                        predicate = { civ, tile -> isTileCanMoveThrough(civ, tile) && isInAttackRange(tile) })
                 if (landAndSeaAttackPath != null  && landAndSeaAttackPath.size < 16) {
                     attackPaths.add(landAndSeaAttackPath)
                     cityAttackValue += 1

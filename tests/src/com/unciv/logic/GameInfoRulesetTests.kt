@@ -41,12 +41,14 @@ class GameInfoRulesetTests {
     }
 
     @Test
-    fun missingGameSpeedIsReportedForOnlineAndOfflineSaves() {
-        for (online in listOf(false, true)) {
-            val saved = savedGame(online).apply { gameParameters.speed = "Removed speed" }
-            val error = assertThrows(UncivShowableException::class.java) { saved.setTransients() }
-            assertEquals("The ruleset does not define the saved game speed [Removed speed].", error.message)
-        }
+    fun missingGameSpeedFallsBackOnlyForOfflineSaves() {
+        val offline = savedGame(online = false).apply { gameParameters.speed = "Removed speed" }
+        offline.setTransients()
+        assertEquals("Standard", offline.speed.name)
+
+        val online = savedGame(online = true).apply { gameParameters.speed = "Removed speed" }
+        val error = assertThrows(UncivShowableException::class.java) { online.setTransients() }
+        assertEquals("Game speed [Removed speed] is missing from your local ruleset. Please check your ruleset or mod version before retrying.", error.message)
     }
 
     private fun savedGame(online: Boolean): GameInfo {

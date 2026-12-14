@@ -1,4 +1,4 @@
-# Upstream Unciv 5.0.1 (82edba7216ae98319be36f09acc3661ede23c6c4)
+# Upstream Unciv upstream/master (bf3fe836a37b93eefd6cf4ef1f556da486b7a66e)
 "Borrows" city names from other civilizations in the game
 (modified by game progress up to [relativeAmount]%)
 (modified by game speed)
@@ -84,6 +84,7 @@ Cannot embark
 Cannot enter ocean tiles
 Cannot intercept [mapUnitFilter] units
 Cannot move
+Cannot upgrade
 Choose a music track for [param], [param], [param]
 Cities are razed [amount] times as fast
 City-State Influence recovers at twice the normal rate
@@ -269,11 +270,11 @@ Production to [stat] conversion in cities changed by [relativeAmount]%
 Promotes all spies [positiveAmount] time(s)
 Provides 1 extra copy of each improved luxury resource near this City
 Provides [amount] [resource]
+Provides [baseUnitFilter] units every ≈[positiveAmount] turns
 Provides a [buildingName] in your first [positiveAmount] cities for free
 Provides a one-time bonus of [stats] to the closest city when cut down
 Provides a random bonus when entered
 Provides a unique luxury
-Provides military units every ≈[positiveAmount] turns
 Provides the cheapest [stat] building in your first [positiveAmount] cities for free
 Ranged attacks may be performed over obstacles
 Rare feature

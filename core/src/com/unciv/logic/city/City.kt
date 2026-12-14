@@ -24,6 +24,7 @@ import com.unciv.models.Counter
 import com.unciv.models.ruleset.Building
 import com.unciv.models.ruleset.Variable
 import com.unciv.models.ruleset.VariableScope
+import com.unciv.models.ruleset.Building.BuildingType
 import com.unciv.models.ruleset.tile.TileResource
 import com.unciv.models.ruleset.unique.GameContext
 import com.unciv.models.ruleset.unique.Unique
@@ -631,7 +632,7 @@ class City : IsPartOfGameInfoSerialization, INamed {
             "in capital", "Capital" -> isCapital()
             "in all non-occupied cities", "Non-occupied" -> !cityStats.hasExtraAnnexUnhappiness() || isPuppet
             "in all cities with a world wonder" -> cityConstructions.getBuiltBuildings()
-                .any { it.isWonder }
+                .any { it.type == BuildingType.Wonder }
             "in all cities connected to capital" -> isConnectedToCapital()
             "in all cities with a garrison", "Garrisoned" -> isGarrisoned()
             "in all cities in which the majority religion is a major religion" ->

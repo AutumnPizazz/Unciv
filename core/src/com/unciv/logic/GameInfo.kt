@@ -47,6 +47,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -319,14 +320,31 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion 
         }
     }
 
-    @delegate:Transient
-    val civMap by lazy { civilizations.associateBy { it.civID } }
+    @Transient
+    var civMap: Map<String, Civilization> = mapOf()
+        private set
+        get() {
+            if (field.isEmpty()) updateCivMap()
+            return field
+        }
+
+    fun clearCivilizations() {
+        civilizations.clear()
+        civMap = mapOf()
+    }
+
+    fun updateCivMap() {
+        civMap = civilizations.associateBy { it.civID }
+    }
+
     /** Get a civ by name
      *  @throws NoSuchElementException if no civ of that name is in the game (alive or dead)! */
     @Readonly
     fun getCivilization(civID: String) = civMap[civID]
         ?: civilizations.first { it.civID == civID } // This is for spectators who are added in later, artificially
 
+    /** Get a civ by name
+     *  @return ``null`` if no civ of that name is in the game (alive or dead)! */
     @Readonly
     fun getCivilizationOrNull(civID: String) = civMap[civID]
         ?: civilizations.firstOrNull { it.civID == civID }
@@ -389,6 +407,7 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion 
         it.playerId = playerId
         it.playerMinutesBeforeForceResign = gameParameters.minutesUntilForceResign
         civilizations.add(it)
+        civMap = (civMap as LinkedHashMap).apply { set(it.civID, it) }
         it.gameInfo = this
         it.setNationTransient()
         it.cache.updateState()
@@ -924,7 +943,20 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion 
         difficultyObject = ruleset.difficulties[difficulty]
             ?: throw UncivShowableException("The ruleset does not define the saved difficulty [$difficulty].")
         speed = ruleset.speeds[gameParameters.speed]
-            ?: throw UncivShowableException("The ruleset does not define the saved game speed [${gameParameters.speed}].")
+            ?: when {
+                ruleset.speeds.isEmpty() ->
+                    throw UncivShowableException("Invalid game: Specifies a ruleset with no entries for [Speed]")
+                gameParameters.isOnlineMultiplayer -> {
+                    // Save-file speed is untrusted; keep the shown name bounded.
+                    val reportedSpeed = gameParameters.speed.take(64)
+                    throw UncivShowableException(
+                        "Game speed [$reportedSpeed] is missing from your local ruleset. Please check your ruleset or mod version before retrying."
+                    )
+                }
+                // Single-player: fall back to the middle-of-the-pack speed, the one whose general modifier is closest to 1
+                else ->
+                    ruleset.speeds.values.minBy { abs(it.modifier - 1f) }
+            }
 
         combinedGlobalUniques = GlobalUniques.combine(ruleset.globalUniques, speed, difficultyObject)
     }

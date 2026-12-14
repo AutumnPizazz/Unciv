@@ -1,3 +1,109 @@
+## 5.0.7
+
+Besiege promotion only applies combat bonus when attacking a city - By FoxFLANG (new contributor!)
+
+Many small LLM changes - By Qualia-Li
+
+Copy the offers when cloning a trade, so Retry Upload no longer shortens trades - By alphaNumericEntity
+
+CPU performance improvements - By christophermancini
+
+Keep idle units with movement left selected after an action - By ibrahim-iqbal
+
+Fix main menu map ignoring easter egg setting - By unciv-loof
+
+By mami52 (new contributor!):
+- Fix chat messages landing in the wrong game's chat
+- Keep intentionally empty translations when writing language files
+
+By Kilo-cy:
+- Allow automated workers to clear fallout without replacing improvements
+- Fix notification scroll range after panel size changes
+
+By SomeTroglodyte:
+- Refactor `renameOrMove`, more cooperative autosave
+- Drop SaveLocationTest stdout from successful runs
+
+## 5.0.6
+
+CPU performance improvments
+
+Console command to force units of other civs to do actions - By SomeTroglodyte
+
+Many small LLM changes - By Qualia-Li
+
+Memory performance improvements - By christophermancini (new contributor!)
+
+Undim improvement icons on the next tile update - By alphaNumericEntity (new contributor!)
+
+## 5.0.5
+
+Show civilization name above unit/city in battle preview - By DavidZal
+
+Allow mapgenerator to track duplicate civs correctly - By SeventhM
+
+Fix global city filters using the counting civilization - By sanketpatel32 (new contributor!)
+
+Many small LLM changes - By Qualia-Li
+
+Apply global "[relativeAmount] Strength" uniques to units - By ibrahim-iqbal
+
+Check "Can only attack [tileFilter] tiles" against the attacker's civ - By og-orca (new contributor!)
+
+## 5.0.4
+
+Avoid ANRs
+
+A single unparseable map no longer prevents processing further maps
+
+Many small LLM changes - By Qualia-Li
+
+Avoid city states gifting great units that are sometimes prophets - By SeventhM
+
+Cap the City-State alliance theft opinion penalty - By mvanhorn
+
+By SomeTroglodyte:
+- UI: Allow dragging TileInfo to the bottom
+- Fix TileBuyMenu
+
+By ibrahim-iqbal:
+- Save the window size when the game closes
+- Pass the civ to the tile filter in "Reveal up to [] [tileFilter]"
+- Don't take units a carrier can't carry along when it moves
+- Let barbarian nukes pick a target
+
+## 5.0.3
+
+Unit "heal" actions respect terrain damage as "negative healing"
+
+Fix potential zip-slip when unzipping folders from mods
+
+"" in translation files is treated as empty string
+
+conquering CS and destroying their civ should move us to -120 influence with them - relevant if someone revives them
+
+Read the first entry of translation files that start with a UTF-8 byte order mark - By SwastikTripathi
+
+Many minor Civ V discrepancies - By Qualia-Li
+
+captureOrconvertToWorker movement bugfix - By O-spin
+
+## 5.0.2
+
+Background work on unit actions :)
+
+Fix crash when two autosaves overlap - By ibrahim-iqbal
+
+Reject online saves whose game speed is missing locally - By mvanhorn
+
+Show damaged city's healthbar when it's out of sight - By Qualia-Li
+
+Wrap map descriptions within the new-game options column - By Qualia-Li
+
+Use religion display name instead of name in notification - By unciv-loof
+
+Refresh owned tile images when the owner's era or style changes - By SwastikTripathi (new contributor!)
+
 ## 5.0.1
 
 Avoid ANR when opening empire overview screen from top bar

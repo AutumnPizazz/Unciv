@@ -21,6 +21,7 @@ import com.unciv.logic.map.mapunit.PossibleUpgrade
 import com.unciv.logic.map.mapunit.actions.UnitActions
 import com.unciv.logic.map.mapunit.actions.UnitActionsFromUniques
 import com.unciv.models.Counter
+import com.unciv.models.UnitActionConfirmation
 import com.unciv.models.UnitActionType
 import com.unciv.models.ruleset.tile.TileImprovement
 import com.unciv.logic.map.mapunit.AvailablePromotion
@@ -29,6 +30,21 @@ import com.unciv.models.ruleset.unit.Promotion
 import com.unciv.utils.hashOf
 import yairm210.purity.annotations.Readonly
 import kotlin.random.Random
+
+/** An action a unit has, see [MapUnitView.getActions] and [MapUnitView.tryInvokeUnitAction].
+ *  @property id Tells apart several actions of the same [type] (target unit, improvement, unique...), `null` if the type has at most one
+ *  @property available `false` if the unit has this action, but can't perform it right now (no movement left, etc)
+ *  @property confirmation If not null, the player should be asked before invoking this action
+ *  @property priority Modder-set priority of this action, if any - the UI can use it to order actions */
+data class UnitActionView(
+    val type: UnitActionType,
+    val id: String?,
+    val available: Boolean,
+    val title: String,
+    val isCurrentAction: Boolean,
+    val confirmation: UnitActionConfirmation?,
+    val priority: Float?
+)
 
 /** View of a [MapUnit] from the perspective of [viewer] via [gameView]. */
 class MapUnitView internal constructor(
@@ -60,10 +76,9 @@ class MapUnitView internal constructor(
         unit.upgrade.performUpgrade(upgrade, isFree = false)
         return true
     }
-    @Readonly fun hasUniqueToCreateWaterImprovements(): Boolean = unit.cache.hasUniqueToCreateWaterImprovements
-    @Readonly fun hasStrengthBonusInRadiusUnique(): Boolean = unit.cache.hasStrengthBonusInRadiusUnique
-    @Readonly fun hasCitadelPlacementUnique(): Boolean = unit.cache.hasCitadelPlacementUnique
     @Readonly fun getAvailablePromotions(): List<AvailablePromotion> = unit.promotions.getPromotionTreeCandidates()
+    val numberOfPromotions: Int get() = unit.promotions.numberOfPromotions
+    @Readonly fun canIntercept(): Boolean = unit.canIntercept()
     @Readonly fun canAffordPromotions(count: Int): Boolean = unit.promotions.canAffordPromotions(count)
     /** `true` if this unit stands in a non-puppet city of its own civ, so its promotions can be saved as the city's default. */
     @Readonly fun canSaveDefaultPromotions(): Boolean {
@@ -97,9 +112,18 @@ class MapUnitView internal constructor(
     /** @throws com.unciv.logic.map.mapunit.movement.UnitMovement.UnreachableDestinationException if no tile can be reached this turn towards [targetTileView] */
     @Readonly fun getTileToMoveToThisTurn(targetTileView: TileView): TileView =
         gameView.tileMapView.getTile(unit.movement.getTileToMoveToThisTurn(targetTileView.unwrap()))
-    /** Tiles this unit can reach this turn, with the total movement needed to get there. */
-    @Readonly fun getDistanceToTiles(): Map<TileView, Float> =
-        unit.movement.getDistanceToTiles().entries.associate { gameView.tileMapView.getTile(it.key) to it.value.totalMovement }
+    /** Tiles this unit can reach this turn, with the total movement needed to get there.
+     *  @param startingTile If given, compute reach from this tile instead of the unit's current tile
+     *  @param movementBudget If given, use this total movement instead of the unit's current movement (enables multi-turn reach) */
+    @Readonly fun getDistanceToTiles(startingTile: TileView? = null, movementBudget: Float? = null): Map<TileView, Float> {
+        val paths = if (startingTile != null || movementBudget != null)
+            unit.movement.getMovementToTilesAtPosition(
+                (startingTile?.unwrap() ?: unit.currentTile).position,
+                movementBudget ?: unit.currentMovement
+            )
+        else unit.movement.getDistanceToTiles()
+        return paths.entries.associate { gameView.tileMapView.getTile(it.key) to it.value.totalMovement }
+    }
     @Readonly fun getPathToTile(tileView: TileView): List<TileView> =
         unit.movement.getDistanceToTiles().getPathToTile(tileView.unwrap()).map { gameView.tileMapView.getTile(it) }
     @Readonly fun getRoadPath(tileView: TileView): List<TileView>? =
@@ -137,10 +161,26 @@ class MapUnitView internal constructor(
             .map { gameView.tileMapView.getTile(it) }
     @Readonly fun getTilesInAttackRange(): List<TileView> =
         unit.getTile().getTilesInDistanceRange(IntRange(1, unit.getRange())).map { gameView.tileMapView.getTile(it) }.toList()
-    /** @param stayOnTile If `true`, only attacks from the tile this unit is standing on are considered */
-    @Readonly fun getAttackableEnemies(stayOnTile: Boolean = false): List<AttackableTileView> =
-        TargetHelper.getAttackableEnemies(unit, unit.movement.getDistanceToTiles(), stayOnTile = stayOnTile)
+    /** @param stayOnTile If `true`, only attacks from the tile this unit is standing on are considered
+     *  @param startingTile If given, compute reachable tiles from this tile instead of the unit's current tile
+     *  @param movementBudget If given, use this total movement instead of the unit's current movement (enables multi-turn reach)
+     *  @param tileRadius If given, only consider enemies within this many tiles of the unit's current tile */
+    @Readonly fun getAttackableEnemies(
+        stayOnTile: Boolean = false,
+        startingTile: TileView? = null,
+        movementBudget: Float? = null,
+        tileRadius: Int? = null
+    ): List<AttackableTileView> {
+        val paths = if (startingTile != null || movementBudget != null)
+            unit.movement.getMovementToTilesAtPosition(
+                (startingTile?.unwrap() ?: unit.currentTile).position,
+                movementBudget ?: unit.currentMovement
+            )
+        else unit.movement.getDistanceToTiles()
+        val tilesToCheck = tileRadius?.let { unit.getTile().getTilesInDistance(it).toList() }
+        return TargetHelper.getAttackableEnemies(unit, paths, tilesToCheck, stayOnTile)
             .map { AttackableTileView(it, viewer, spectatorMode, gameView) }
+    }
     /** The tile this unit is automatically connecting a road to, or `null` if it has none */
     @Readonly fun getAutomatedRoadConnectionDestination(): TileView? =
         unit.automatedRoadConnectionDestination?.let { gameView.tileMapView.getTile(unit.civ.gameInfo.tileMap[it]) }
@@ -192,6 +232,13 @@ class MapUnitView internal constructor(
         unit.automatedRoadConnectionDestination = null
         return true
     }
+    /** Starts an automated road connection from this unit's tile to [tileView] */
+    fun tryStartRoadConnection(tileView: TileView): Boolean {
+        unit.automatedRoadConnectionDestination = tileView.position()
+        unit.action = Constants.connectRoadAction
+        unit.automated = true
+        return true
+    }
     fun tryDisband(): Boolean {
         unit.disband()
         return true
@@ -234,12 +281,17 @@ class MapUnitView internal constructor(
         AirInterception.airSweep(MapUnitCombatant(unit), targetTileView.unwrap())
         return true
     }
-    /** `true` if [tryInvokeUnitAction] would currently find an enabled action of type [unitActionType] */
-    fun canInvokeUnitAction(unitActionType: UnitActionType): Boolean =
-        UnitActions.getUnitActions(unit, unitActionType).any { it.action != null }
-    /** Invokes the first enabled action of type [unitActionType]
+    /** `true` if [tryInvokeUnitAction] would currently find an enabled action of type [unitActionType]
+     *  @param tile Check as if the unit were performing the action on this tile (defaults to the unit's current tile) - not all action types respect it */
+    fun canInvokeUnitAction(unitActionType: UnitActionType, tile: TileView? = null): Boolean =
+        UnitActions.getUnitActions(unit, unitActionType, tile?.unwrap() ?: unit.getTile()).any { it.action != null }
+    /** The actions this unit has, enabled or not (see [UnitActionView.available]) - pass them to [tryInvokeUnitAction] to invoke them */
+    fun getActions(): List<UnitActionView> =
+        UnitActions.getUnitActions(unit).map { UnitActionView(it.type, it.id, it.action != null, it.title, it.isCurrentAction, it.confirmation,
+            UnitActionModifiers.getActionPriority(unit, it.associatedUnique)) }.toList()
+    /** Invokes the first enabled action of type [unitActionType], and matching [id] if given (see [UnitActionView.id])
      *  @return whether an action was invoked */
-    fun tryInvokeUnitAction(unitActionType: UnitActionType): Boolean = UnitActions.invokeUnitAction(unit, unitActionType)
+    fun tryInvokeUnitAction(unitActionType: UnitActionType, id: String? = null): Boolean = UnitActions.invokeUnitAction(unit, unitActionType, id)
     @Readonly fun canPillage(tile: TileView): Boolean = UnitActionsPillage.canPillage(unit, tile.unwrap())
     /** Invokes the first enabled [UnitActionType.TriggerUnique] action whose unique is of [uniqueType]
      *  @return whether an action was invoked */
@@ -286,6 +338,10 @@ class MapUnitView internal constructor(
 }
 
 // Unit state derived from [MapUnitView.action]
+@Readonly fun MapUnitView.isActionUntilHealed(): Boolean = action?.endsWith("until healed") == true
+@Readonly fun MapUnitView.isSleeping(): Boolean = action?.startsWith(UnitActionType.Sleep.value) == true
+@Readonly fun MapUnitView.isSleepingUntilHealed(): Boolean = isSleeping() && isActionUntilHealed()
+@Readonly fun MapUnitView.isFortifyingUntilHealed(): Boolean = isFortified() && isActionUntilHealed()
 @Readonly fun MapUnitView.isMoving(): Boolean = action?.startsWith("moveTo") == true
 @Readonly fun MapUnitView.isExploring(): Boolean = action == UnitActionType.Explore.value
 @Readonly fun MapUnitView.isAutomatingRoadConnection(): Boolean = action == Constants.connectRoadAction

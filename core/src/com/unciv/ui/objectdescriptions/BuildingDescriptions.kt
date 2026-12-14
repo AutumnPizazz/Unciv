@@ -3,6 +3,7 @@ package com.unciv.ui.objectdescriptions
 import com.unciv.logic.city.City
 import com.unciv.models.ruleset.Belief
 import com.unciv.models.ruleset.Building
+import com.unciv.models.ruleset.Building.BuildingType
 import com.unciv.models.ruleset.Ruleset
 import com.unciv.models.ruleset.unique.Unique
 import com.unciv.models.ruleset.unique.UniqueType
@@ -20,14 +21,17 @@ import yairm210.purity.annotations.Mutated
 import yairm210.purity.annotations.Readonly
 
 object BuildingDescriptions {
-    // Note: These are not extension functions for receiver Building because that would mean renaming getCivilopediaTextLines
-    // here, otherwise there is no override syntax for Building.getCivilopediaTextLines that can access the helper.
-    // To stay consistent, all take the Building as normal parameter instead.
+    // Note: Many methods are not extension functions for receiver Building and take the Building as normal parameter instead.
+    // This allows using the same name as overrides delegating to them.
+    // With the builder approach @SomeTroglodyte decided to name getCivilopediaTextLines helpers get<class>CivilopediaTextLines instead,
+    // also enabling serving more than one class in one helper file.
 
-    /** Used for AlertType.WonderBuilt, and as sub-text in Nation and Tech descriptions */
+    /** Used for AlertType.WonderBuilt, and as sub-text in Nation and Tech descriptions
+     *  @return **Pretranslated** list of selected properties, separated by semicola or newlines depending on [multiline]
+     */
     fun getShortDescription(building: Building, multiline: Boolean = false, uniqueInclusionFilter: ((Unique) -> Boolean)? = null): String = building.run {
         val infoList = mutableListOf<String>()
-        this.clone().toString().also { if (it.isNotEmpty()) infoList += it }
+        this.cloneStats().toString().also { if (it.isNotEmpty()) infoList += it }
         for ((key, value) in getStatPercentageBonuses(null))
             infoList += "+${value.toInt()}% ${key.name.tr()}"
 
@@ -40,7 +44,7 @@ object BuildingDescriptions {
         if (cityStrength != 0.0) infoList += "{City strength} +$cityStrength"
         if (cityHealth != 0) infoList += "{City health} +$cityHealth"
         val separator = if (multiline) "\n" else "; "
-        return infoList.joinToString(separator) { it.tr() }
+        return infoList.joinToString(separator) { it.tr() } //TODO double translation of some substrings
     }
 
     /** used in CityScreen (ConstructionInfoTable) */
@@ -51,8 +55,7 @@ object BuildingDescriptions {
         val isFree = city.civ.civConstructions.hasFreeBuilding(city, this)
         if (uniqueTo != null) translatedLines += if (replaces == null) "Unique to [$uniqueTo]".tr()
         else "Unique to [$uniqueTo], replaces [$replaces]".tr()
-        if (isWonder) translatedLines += "Wonder".tr()
-        if (isNationalWonder) translatedLines += "National Wonder".tr()
+        if (type != BuildingType.Building) translatedLines += type.text.tr()
         if (!isFree) {
             // Consumes
             for ((resourceName, amount) in getResourceRequirementsPerTurn(city.state)) {
@@ -168,8 +171,8 @@ object BuildingDescriptions {
     fun Building.getBuildingCivilopediaTextLines(ruleset: Ruleset): List<FormattedLine> = buildCivilopediaText {
         fun Float.formatSignedInt() = (if (this > 0f) "+" else "") + this.toInt().tr()
 
-        if (isAnyWonder()) {
-            add(if (isWonder) "Wonder" else "National Wonder", color="#CA4", header=3 )
+        if (type != BuildingType.Building) {
+            add(type.text, color="#CA4", header=3 )
         }
 
         if (uniqueTo != null) {
@@ -193,7 +196,7 @@ object BuildingDescriptions {
             add("Required tech: [$requiredTech]",
                 link="Technology/$requiredTech")
         if (requiredBuilding != null) {
-            val linkType = if (ruleset.buildings[requiredBuilding]?.isWonder == true) "Wonder" else "Building"
+            val linkType = if (ruleset.buildings[requiredBuilding]?.type == BuildingType.Wonder) BuildingType.Wonder.text else "Building"
             add(
                 "Requires [$requiredBuilding] to be built in the city",
                 link="$linkType/$requiredBuilding"

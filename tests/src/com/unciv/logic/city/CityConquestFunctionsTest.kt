@@ -4,6 +4,7 @@ import com.unciv.logic.city.managers.CityConquestFunctions
 import com.unciv.logic.civilization.Civilization
 import com.unciv.logic.map.HexCoord
 import com.unciv.logic.map.HexMath
+import com.unciv.models.ruleset.Building
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.translations.fillPlaceholders
 import com.unciv.testing.BaseTestRunner
@@ -174,7 +175,7 @@ class CityConquestFunctionsTest {
         // remove randomness
         repeat(20) {
             val nationalWonder = testGame.createBuilding()
-            nationalWonder.isNationalWonder = true
+            nationalWonder.buildingType = Building.BuildingType.NationalWonder.text
             defenderCity.cityConstructions.addBuilding(nationalWonder.name)
             wonders.add(nationalWonder.name)
         }
@@ -198,9 +199,9 @@ class CityConquestFunctionsTest {
         CityConquestFunctions(smallCity).puppetCity(attackerCiv)
 
         // then
-        assertEquals(7, defenderCity.population.population)
-        assertEquals(14, largeCity.population.population)
-        assertEquals(3, smallCity.population.population)
+        assertEquals(5, defenderCity.population.population)
+        assertEquals(10, largeCity.population.population)
+        assertEquals(2, smallCity.population.population)
     }
 
     @Test

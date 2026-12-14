@@ -3256,6 +3256,10 @@ Example: "Can upgrade to [Musketman]"
 Applicable to: Unit
 
 :::
+::: details Cannot upgrade
+Applicable to: Unit
+
+:::
 ::: details Destroys tile improvements when attacking
 Applicable to: Unit
 
@@ -4337,8 +4341,8 @@ Applicable to: Nation, Tech, Policy, FounderBelief, FollowerBelief, Building, Un
 
 :::
 ## CityState uniques
-::: details Provides military units every ≈[positiveAmount] turns
-Example: "Provides military units every ≈[3] turns"
+::: details Provides [baseUnitFilter] units every ≈[positiveAmount] turns
+Example: "Provides [Melee] units every ≈[3] turns"
 
 Applicable to: CityState
 
