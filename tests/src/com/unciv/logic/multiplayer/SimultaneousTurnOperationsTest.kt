@@ -31,6 +31,25 @@ import org.luaj.vm2.LuaValue
 @RunWith(BaseTestRunner::class)
 class SimultaneousTurnOperationsTest {
     @Test
+    fun fullCivilizationSnapshotClearsNullableFieldsThatBecameNull() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val egypt = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        rome.allyCiv = egypt
+        val start = fixture.gameInfo.apply { setTransients() }
+        rome.allyCiv = egypt
+        val observer = start.clone().apply { setTransients() }
+        observer.getCivilization(rome.civID).allyCiv = egypt
+        val local = start.clone().apply { setTransients() }
+        local.getCivilization(rome.civID).allyCiv = null
+        val result = SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.Diplomacy, start, local)!!
+        val operation = SimultaneousTurnOperation(type = "state.Diplomacy", payload = json().toJson(result))
+        assertNull(SimultaneousTurnReplay.applyOrExplain(observer, operation))
+        assertNull("a nullable field reset to null must not retain its old value",
+            observer.getCivilization(rome.civID).allyCiv)
+    }
+
+    @Test
     fun invalidTileSnapshotDoesNotPartiallyApplyCivilizationChanges() {
         val fixture = TestGame().apply { makeHexagonalMap(3) }
         val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)

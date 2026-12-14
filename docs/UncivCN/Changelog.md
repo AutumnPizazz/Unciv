@@ -9,6 +9,7 @@ outline: [2, 2]
 
 ### Player-facing
 
+- Fixed simultaneous-turn replay retaining old nullable values such as a city-state ally.
 - Invalid tile snapshots no longer partially apply simultaneous-turn state changes.
 - Different unique unit names added during a simultaneous turn now merge.
 - Fixed popup-only changes blocking other players in simultaneous turns.

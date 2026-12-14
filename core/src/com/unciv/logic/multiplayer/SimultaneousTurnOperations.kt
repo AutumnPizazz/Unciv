@@ -494,7 +494,6 @@ object SimultaneousTurnOperations {
                 ?.toJson(JsonWriter.OutputType.json) ?: return full
             val exactAfter = afterFieldJson ?: serializeField(afterComponent ?: return full, name)
                 ?.toJson(JsonWriter.OutputType.json) ?: return full
-            if (exactBefore == "null" || exactAfter == "null") return full
             changedFields.add(name)
             if (beforePartial.length > 1) beforePartial.append(',')
             beforePartial.append('"').append(name).append("\":").append(exactBefore)

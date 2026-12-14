@@ -365,6 +365,16 @@ object SimultaneousTurnReplay {
             val beforeAlerts = snapshot.before?.let { JsonReader().parse(it).get(popupAlertsField) }
             mergePopupAlerts(civ.popupAlerts, beforeAlerts, afterAlerts)
         }
+        // libgdx readFields does not assign fields absent from the JSON, and a nullable field reset
+        // to null is omitted when serialized. Clear those explicitly before applying the snapshot.
+        val clears = snapshot.changedFields.isEmpty() || "allyCivName" in snapshot.changedFields
+        if (clears && (after.get("allyCivName") == null || after.get("allyCivName").isNull)) civ.allyCiv = null
+        if ((snapshot.changedFields.isEmpty() || "lastTurnProcessedWithVersion" in snapshot.changedFields) &&
+            (after.get("lastTurnProcessedWithVersion") == null || after.get("lastTurnProcessedWithVersion").isNull))
+            civ.lastTurnProcessedWithVersion = null
+        if ((snapshot.changedFields.isEmpty() || "notificationCountAtStartTurn" in snapshot.changedFields) &&
+            (after.get("notificationCountAtStartTurn") == null || after.get("notificationCountAtStartTurn").isNull))
+            civ.notificationCountAtStartTurn = null
         json().readFields(civ, after)
     }
 
