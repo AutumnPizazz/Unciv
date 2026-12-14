@@ -211,6 +211,7 @@ object SimultaneousTurnReplay {
         }
 
         for (snapshot in result.civilizations) {
+            if (snapshot.after == null) return SimultaneousTurnFailureReason.WorldChanged
             val current = gameInfo.getCivilizationOrNull(snapshot.key)
                 ?: return SimultaneousTurnFailureReason.WorldChanged
             val currentJson = componentJson(current, snapshot)
@@ -218,6 +219,7 @@ object SimultaneousTurnReplay {
                 return SimultaneousTurnFailureReason.WorldChanged
         }
         for (snapshot in result.tiles) {
+            if (snapshot.after == null) return SimultaneousTurnFailureReason.WorldChanged
             if (SimultaneousTurnOperations.isExplorationOnly(snapshot)) continue
             val (x, y) = snapshot.key.split(',').map { it.toInt() }
             val currentJson = componentJson(gameInfo.tileMap[x, y], snapshot)

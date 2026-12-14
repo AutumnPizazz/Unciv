@@ -31,6 +31,22 @@ import org.luaj.vm2.LuaValue
 @RunWith(BaseTestRunner::class)
 class SimultaneousTurnOperationsTest {
     @Test
+    fun invalidTileSnapshotDoesNotPartiallyApplyCivilizationChanges() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val start = fixture.gameInfo.apply { setTransients() }
+        val local = start.clone().apply { setTransients() }
+        local.getCivilization(rome.civID).variables["changed"] = 1
+        val valid = SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.Event, start, local)!!
+        val invalid = valid.copy(tiles = arrayListOf(SimultaneousTurnComponentSnapshot(
+            key = "0,0", before = json().toJson(start.tileMap[0, 0]), after = null
+        )))
+        val operation = SimultaneousTurnOperation(type = "state.Event", payload = json().toJson(invalid))
+        assertEquals(SimultaneousTurnFailureReason.WorldChanged, SimultaneousTurnReplay.applyOrExplain(start, operation))
+        assertNull(start.getCivilization(rome.civID).variables["changed"])
+    }
+
+    @Test
     fun independentUniqueUnitNamesMergeWhileTheSameNameStillConflicts() {
         val fixture = TestGame().apply { makeHexagonalMap(3) }
         val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
