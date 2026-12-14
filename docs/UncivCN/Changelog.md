@@ -9,6 +9,7 @@ outline: [2, 2]
 
 ### Player-facing
 
+- Simultaneous turns now detect conflicting orders for units and tiles on either coordinate axis.
 - Fixed simultaneous turns freezing when first contact syncs after players dismiss different popups.
 - Revealing tiles in simultaneous turns no longer blocks other players from moving on them.
 - The turn button now shows when action replay blocks synchronization.

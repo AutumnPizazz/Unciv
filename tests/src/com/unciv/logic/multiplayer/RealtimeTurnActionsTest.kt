@@ -11,6 +11,26 @@ import org.junit.runner.RunWith
 class RealtimeTurnActionsTest {
 
     @Test
+    fun movesSwapsAndAttacksClaimTilesOnBothAxes() {
+        val move = SimultaneousTurnMoveResult(7, "Rome", 0, 0, -1, 0)
+        val swap = SimultaneousTurnSwapResult(7, "Rome", 0, 0, -1, 0)
+        val attack = SimultaneousTurnAttackResult(attackerId = 7, attackerOwner = "Rome", targetX = 0, targetY = 2)
+        for ((type, result) in listOf("unit.move" to move, "unit.swap" to swap, "unit.attack" to attack)) {
+            val operation = SimultaneousTurnOperation(type = type, payload = json().toJson(result))
+            val expected = if (type == "unit.attack") listOf("tile:0,2", "unit:Rome:7")
+                else listOf("tile:-1,0", "tile:0,0", "unit:Rome:7")
+            assertEquals(type, expected, RealtimeTurnActions.requestFor(operation).conflictKeys)
+        }
+    }
+
+    @Test
+    fun localClaimsMatchTheRealtimeUnitOwner() {
+        val operation = SimultaneousTurnOperation(type = "unit.action",
+            payload = json().toJson(SimultaneousTurnUnitActionResult(7, "Rome")))
+        assertEquals(RealtimeTurnActions.requestFor(operation).conflictKeys, SimultaneousTurnClaims.claimsOf(operation))
+    }
+
+    @Test
     fun movementConflictsClaimUnitAndBothTiles() {
         val operation = SimultaneousTurnOperation(
             turn = 3,

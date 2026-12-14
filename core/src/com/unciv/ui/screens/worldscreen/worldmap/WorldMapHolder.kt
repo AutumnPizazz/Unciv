@@ -317,14 +317,14 @@ class WorldMapHolder(
                 // snapshot of that defender, and settlement would have to drop one of them) and so
                 // that a defender whose owner already moved it away cannot be attacked at its old tile.
                 val claimKeys = mutableListOf(
-                    SimultaneousTurnClaims.forUnit(unitView.id),
+                    SimultaneousTurnClaims.forUnit(unitView.id, unitView.getUnit().owner),
                     SimultaneousTurnClaims.forTile(
                         attackableTile.getTileToAttack().position().x,
                         attackableTile.getTileToAttack().position().y
                     )
                 )
                 (attackableTile.getCombatant() as? MapUnitCombatantView)?.getUnitView()?.getUnit()?.let {
-                    claimKeys += SimultaneousTurnClaims.forUnit(it.id)
+                    claimKeys += SimultaneousTurnClaims.forUnit(it.id, it.owner)
                 }
                 worldScreen.runIfSimultaneousTurnTargetsAreFree(claimKeys) {
                     // CN: an order can still be queued twice before the map redraws, and
@@ -407,7 +407,7 @@ class WorldMapHolder(
             val targetPosition = tileToMoveToView.position()
             val blockedBy = worldScreen.simultaneousTurnTargetsClaimedBy(
                 listOf(
-                    SimultaneousTurnClaims.forUnit(selectedUnitView.getUnit().id),
+                    SimultaneousTurnClaims.forUnit(selectedUnitView.id, selectedUnitView.getUnit().owner),
                     SimultaneousTurnClaims.forTile(targetPosition.x, targetPosition.y)
                 )
             )
@@ -581,7 +581,7 @@ class WorldMapHolder(
                     val targetPosition = tileView.position()
                     for (unitView in unitsWhoCanMoveThere.keys) {
                         val claimKeys = listOf(
-                            SimultaneousTurnClaims.forUnit(unitView.id),
+                            SimultaneousTurnClaims.forUnit(unitView.id, unitView.getUnit().owner),
                             SimultaneousTurnClaims.forTile(targetPosition.x, targetPosition.y)
                         )
                         worldScreen.runIfSimultaneousTurnTargetsAreFree(claimKeys) {

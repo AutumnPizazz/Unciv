@@ -188,6 +188,7 @@ class SimultaneousTurnOperationsTest {
         val result = checkNotNull(SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.Move, before, game))
         val operation = SimultaneousTurnOperation(type = "state.Move", payload = json().toJson(result))
         val keys = RealtimeTurnActions.requestFor(operation).conflictKeys
+        assertTrue(SimultaneousTurnClaims.claimsOf(operation).isEmpty())
         assertFalse("Exploration must not reserve the tile", "tile:1,0" in keys)
         assertFalse("Exploration must not reserve its occupant", "unit:${france.civID}:${warrior.id}" in keys)
 

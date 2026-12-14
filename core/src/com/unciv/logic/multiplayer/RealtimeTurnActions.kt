@@ -114,7 +114,7 @@ object RealtimeTurnActions {
         if (unit == null || unit.isNull) return
         val owner = unit.getString("owner", "")
         val id = unit.getInt("id", Int.MIN_VALUE)
-        if (owner.isNotEmpty() && id != Int.MIN_VALUE) keys += "unit:$owner:$id"
+        if (owner.isNotEmpty() && id != Int.MIN_VALUE) keys += SimultaneousTurnClaims.forUnit(id, owner)
     }
 
     private fun unitKeys(payload: JsonValue): Set<String> = buildSet {
@@ -125,17 +125,14 @@ object RealtimeTurnActions {
         addUnitKey(payload, "attackerOwner", "attackerId", this)
         addUnitKey(payload, "targetOwner", "targetId", this)
         payload.getString("targetOwner", "").takeIf { it.isNotEmpty() }?.let { add("civ:$it") }
-        payload.getInt("targetX", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE }?.let { x ->
-            add("tile:$x,${payload.getInt("targetY", 0)}")
-        }
+        addTile(payload, "targetX", "targetY", this)
     }
 
     private fun addUnitKey(payload: JsonValue, ownerField: String, unitField: String, keys: MutableSet<String>) {
         val owner = payload.getString(ownerField, "")
         val unitId = payload.getInt(unitField, Int.MIN_VALUE)
         if (owner.isEmpty() || unitId == Int.MIN_VALUE) return
-        val key = "unit:$owner:$unitId"
-        keys.add(key)
+        keys.add(SimultaneousTurnClaims.forUnit(unitId, owner))
     }
 
     private fun tileKeys(payload: JsonValue, fromX: String, fromY: String, toX: String, toY: String): Set<String> = buildSet {
@@ -144,8 +141,7 @@ object RealtimeTurnActions {
     }
 
     private fun addTile(payload: JsonValue, xField: String, yField: String, keys: MutableSet<String>) {
-        val x = payload.getInt(xField, Int.MIN_VALUE)
-        val y = payload.getInt(yField, Int.MIN_VALUE)
-        if (x != Int.MIN_VALUE && y != Int.MIN_VALUE) keys += "tile:$x,$y"
+        // LibGDX omits default values, including either or both zero coordinates.
+        keys += SimultaneousTurnClaims.forTile(payload.getInt(xField, 0), payload.getInt(yField, 0))
     }
 }

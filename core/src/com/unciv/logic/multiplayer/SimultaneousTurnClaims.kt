@@ -20,7 +20,8 @@ object SimultaneousTurnClaims {
     private const val tilePrefix = "tile:"
     private const val unitPrefix = "unit:"
 
-    fun forUnit(unitId: Int) = "$unitPrefix$unitId"
+    fun forUnit(unitId: Int, owner: String = "") =
+        if (owner.isEmpty()) "$unitPrefix$unitId" else "$unitPrefix$owner:$unitId"
     fun forTile(x: Int, y: Int) = "$tilePrefix$x,$y"
 
     /**
@@ -43,13 +44,13 @@ object SimultaneousTurnClaims {
     fun claimsOf(operation: SimultaneousTurnOperation): List<String> = try {
         when (operation.type) {
             "unit.move" -> json().fromJson(SimultaneousTurnMoveResult::class.java, operation.payload)
-                .let { listOf(forUnit(it.unitId), forTile(it.toX, it.toY)) }
+                .let { listOf(forUnit(it.unitId, it.owner), forTile(it.toX, it.toY)) }
             "unit.swap" -> json().fromJson(SimultaneousTurnSwapResult::class.java, operation.payload)
-                .let { listOf(forUnit(it.unitId), forTile(it.toX, it.toY)) }
+                .let { listOf(forUnit(it.unitId, it.owner), forTile(it.toX, it.toY)) }
             "unit.attack" -> json().fromJson(SimultaneousTurnAttackResult::class.java, operation.payload)
-                .let { listOf(forUnit(it.attackerId), forTile(it.targetX, it.targetY)) }
+                .let { listOf(forUnit(it.attackerId, it.attackerOwner), forTile(it.targetX, it.targetY)) }
             "unit.action" -> json().fromJson(SimultaneousTurnUnitActionResult::class.java, operation.payload)
-                .let { listOf(forUnit(it.unitId)) }
+                .let { listOf(forUnit(it.unitId, it.owner)) }
             else -> stateClaimsOf(operation)
         }
     } catch (_: Exception) {
@@ -61,6 +62,7 @@ object SimultaneousTurnClaims {
         if (!SimultaneousTurnOperations.isStateOperationType(operation.type)) return emptyList()
         val state = json().fromJson(SimultaneousTurnGameStateResult::class.java, operation.payload)
         return state.tiles.mapNotNull { snapshot ->
+            if (SimultaneousTurnOperations.isExplorationOnly(snapshot)) return@mapNotNull null
             val coordinates = snapshot.key.split(',')
             if (coordinates.size != 2) return@mapNotNull null
             val x = coordinates[0].toIntOrNull() ?: return@mapNotNull null
