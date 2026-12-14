@@ -349,11 +349,11 @@ object SimultaneousTurnOperations {
     ): SimultaneousTurnGameStateResult? {
         val civilizations = ArrayList<SimultaneousTurnComponentSnapshot>()
         for (afterCiv in after.civilizations) {
-            val beforeCiv = before.getCivilizationOrNull(afterCiv.civName)
+            val beforeCiv = before.getCivilizationOrNull(afterCiv.civID)
             val beforeJson = if (beforeCiv == null) null else json().toJson(beforeCiv)
             val afterJson = json().toJson(afterCiv)
             if (beforeJson != afterJson)
-                civilizations.add(componentSnapshot(afterCiv.civName, beforeJson, afterJson, beforeCiv, afterCiv))
+                civilizations.add(componentSnapshot(afterCiv.civID, beforeJson, afterJson, beforeCiv, afterCiv))
         }
 
         val tiles = ArrayList<SimultaneousTurnComponentSnapshot>()

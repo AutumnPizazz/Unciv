@@ -228,7 +228,7 @@ object SimultaneousTurnReplay {
 
         for (snapshot in result.civilizations) {
             if (snapshot.after == null) return SimultaneousTurnFailureReason.WorldChanged
-            val current = gameInfo.civilizations.firstOrNull { it.civName == snapshot.key }
+            val current = gameInfo.getCivilizationOrNull(snapshot.key)
                 ?: return SimultaneousTurnFailureReason.WorldChanged
             applyCivilizationSnapshot(current, snapshot)
         }

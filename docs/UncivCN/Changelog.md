@@ -9,6 +9,7 @@ outline: [2, 2]
 
 ### Player-facing
 
+- Fixed simultaneous turns attributing orders to the wrong player when two players chose the same nation.
 - Simultaneous turns now detect conflicting orders for units and tiles on either coordinate axis.
 - Fixed simultaneous turns freezing when first contact syncs after players dismiss different popups.
 - Revealing tiles in simultaneous turns no longer blocks other players from moving on them.

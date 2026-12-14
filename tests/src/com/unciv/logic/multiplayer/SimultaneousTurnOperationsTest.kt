@@ -31,6 +31,26 @@ import org.luaj.vm2.LuaValue
 @RunWith(BaseTestRunner::class)
 class SimultaneousTurnOperationsTest {
     @Test
+    fun twoPlayersUsingTheSameNationOnlyChangeTheirOwnTreasury() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val rome = fixture.ruleset.nations.getValue("Rome")
+        val first = fixture.addCiv(rome, isPlayer = true)
+        val second = fixture.addCiv(rome, isPlayer = true).apply { civID = "Rome 2" }
+        val game = fixture.gameInfo
+        game.setTransients()
+        val start = game.clone()
+        val originalGold = first.gold
+        second.addGold(30)
+        val result = SimultaneousTurnOperations.captureGameStateChange(SimultaneousTurnStateAction.Trade, start, game)!!
+        assertEquals(listOf(second.civID), result.civilizations.map { it.key })
+        start.setTransients()
+        val operation = SimultaneousTurnOperation(type = "state.Trade", payload = json().toJson(result))
+        assertNull(SimultaneousTurnReplay.applyOrExplain(start, operation))
+        assertEquals(originalGold, start.getCivilization(first.civID).gold)
+        assertEquals(second.gold, start.getCivilization(second.civID).gold)
+    }
+
+    @Test
     fun mergeIsIdempotentAndHasStableOrder() {
         val first = SimultaneousTurnOperation(turn = 3, playerId = "b", sequence = 2, type = "move")
         val second = SimultaneousTurnOperation(turn = 3, playerId = "a", sequence = 1, type = "move")
