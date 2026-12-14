@@ -7,6 +7,8 @@ outline: [2, 2]
 
 ## Unreleased
 
+- Fixed unit actions being recorded twice in simultaneous turns.
+
 ## 5.0.7.1 (build 1271)
 
 ### Player-facing

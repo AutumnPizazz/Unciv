@@ -226,7 +226,13 @@ class UnitActionsTable(val worldScreen: WorldScreen) : Table() {
                 ToastPopup("Simultaneous turns (beta) does not support this action yet".tr(), worldScreen)
                 return
             }
-            worldScreen.runAndRecordSimultaneousGameStateChange(actionType) { unitAction.action!!.invoke() }
+            if (unitAction.unitAction != null) {
+                // View actions invoke UnitActions.invokeUnitAction, which records the simultaneous
+                // turn snapshot itself. Wrapping them here too recorded every action twice.
+                unitAction.action!!.invoke()
+            } else {
+                worldScreen.runAndRecordSimultaneousGameStateChange(actionType) { unitAction.action!!.invoke() }
+            }
         }
         worldScreen.shouldUpdate = true
         // We keep the unit action/selection overlay from the previous unit open even when already selecting another unit
