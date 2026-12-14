@@ -3,7 +3,7 @@ package com.unciv.build
 
 object BuildConfig {
     const val appName = "UncivCN"
-    const val appCodeNumber = 1270
-    const val appVersion = "5.0.1.4"
+    const val appCodeNumber = 1271
+    const val appVersion = "5.0.7.1"
     const val identifier = "com.unciv.app"
 }

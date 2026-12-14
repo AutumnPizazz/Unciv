@@ -7,6 +7,8 @@ outline: [2, 2]
 
 ## Unreleased
 
+## 5.0.7.1 (build 1271)
+
 ### Player-facing
 
 - Fixed false unrecorded-state reports when another player acted during a simultaneous turn.
