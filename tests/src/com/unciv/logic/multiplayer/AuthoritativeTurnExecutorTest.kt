@@ -17,6 +17,7 @@ import com.unciv.logic.trade.TradeOfferType
 import com.unciv.models.SpyAction
 import com.unciv.models.ruleset.BeliefType
 import com.unciv.models.ruleset.Speed
+import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.ruleset.PerpetualConstruction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1044,6 +1045,63 @@ class AuthoritativeTurnExecutorTest {
         ))
         assertFalse(missing.accepted)
         assertTrue(egyptCity.id.isNotEmpty())
+    }
+
+
+    @Test
+    fun modUnitTriggerUniqueActionsExecuteOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        fixture.addCity(civ, fixture.getTile(0, 0))
+        val uniqueText = "${UniqueType.OneTimeEnterGoldenAge.text} <for [1] movement>"
+        val envoyType = fixture.createUnitType()
+        val baseUnit = fixture.createBaseUnit(envoyType.name, uniqueText)
+        baseUnit.movement = 2
+        baseUnit.strength = 1
+        val envoy = fixture.addUnit(baseUnit.name, civ, fixture.getTile(0, 0))
+
+        val missingId = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = envoy.id, name = "TriggerUnique"
+        ))
+        assertFalse(missingId.accepted)
+        val wrongId = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = envoy.id, name = "TriggerUnique",
+            names = arrayListOf("Missing unique")
+        ))
+        assertFalse(wrongId.accepted)
+
+        val triggered = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = envoy.id, name = "TriggerUnique",
+            names = arrayListOf(uniqueText)
+        ))
+        assertTrue(triggered.reason, triggered.accepted)
+        assertTrue(triggered.gameInfo.getCivilization(civ.civID).goldenAges.isGoldenAge())
+        assertFalse(civ.goldenAges.isGoldenAge())
+        assertTrue(triggered.gameInfo.getCivilization(civ.civID).units.getUnitById(envoy.id)!!.currentMovement < 2f)
+        assertEquals(2f, envoy.currentMovement)
+    }
+
+    @Test
+    fun dismissingPolicyAndSpyPromptsPersistsOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        fixture.addCity(civ, fixture.getTile(0, 0))
+        civ.policies.shouldOpenPolicyPicker = true
+        civ.espionageManager.dismissedShouldMoveSpies = false
+        val policyDismissed = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "civ.dismissPolicyPicker"
+        ))
+        assertTrue(policyDismissed.reason, policyDismissed.accepted)
+        assertFalse(policyDismissed.gameInfo.getCivilization(civ.civID).policies.shouldOpenPolicyPicker)
+        assertTrue(civ.policies.shouldOpenPolicyPicker)
+        val spiesDismissed = AuthoritativeTurnExecutor.execute(policyDismissed.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "civ.dismissMoveSpies"
+        ))
+        assertTrue(spiesDismissed.reason, spiesDismissed.accepted)
+        assertTrue(spiesDismissed.gameInfo.getCivilization(civ.civID).espionageManager.dismissedShouldMoveSpies)
+        assertFalse(civ.espionageManager.dismissedShouldMoveSpies)
     }
 
 }

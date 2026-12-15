@@ -178,11 +178,15 @@ class CivView(civ: Civilization,
         return true
     }
     fun tryDismissPolicyPicker(): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.dismissPolicyPicker"))
+        if (submitted != null) return submitted
         if (gameView.isAuthorityClient()) return false
         civ.policies.shouldOpenPolicyPicker = false
         return true
     }
     fun tryDismissMoveSpies(): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.dismissMoveSpies"))
+        if (submitted != null) return submitted
         if (gameView.isAuthorityClient()) return false
         civ.espionageManager.dismissedShouldMoveSpies = true
         return true

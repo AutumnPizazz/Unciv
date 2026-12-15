@@ -15,6 +15,8 @@ import com.unciv.logic.trade.Trade
 import com.unciv.logic.trade.TradeOffer
 import com.unciv.logic.trade.TradeOfferType
 import com.unciv.logic.trade.TradeRequest
+import com.unciv.models.UnitActionType
+import com.unciv.models.ruleset.unique.UniqueType
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -400,6 +402,44 @@ class AuthoritativeTurnClientTest {
         assertEquals(com.unciv.logic.civilization.managers.ReligionState.None, civ.religionManager.religionState)
         assertTrue(civ.greatPeople.freeGreatPeople == 0)
         assertTrue(fixture.gameInfo.diplomaticVictoryVotesCast.isEmpty())
+    }
+
+    @Test
+    fun modUnitActionsAndPromptDismissalsSubmitIntentsWithoutMutatingState() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        fixture.addCity(civ, fixture.getTile(0, 0))
+        val uniqueText = "${UniqueType.OneTimeEnterGoldenAge.text} <for [1] movement>"
+        val envoyType = fixture.createUnitType()
+        val baseUnit = fixture.createBaseUnit(envoyType.name, uniqueText)
+        baseUnit.movement = 2
+        baseUnit.strength = 1
+        val envoy = fixture.addUnit(baseUnit.name, civ, fixture.getTile(0, 0))
+        civ.policies.shouldOpenPolicyPicker = true
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        val received = ArrayList<TurnIntent>()
+        fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
+        val gameView = GameView(fixture.gameInfo, civ)
+        val unitView = gameView.getMapUnitView(envoy)
+        val triggerAction = unitView.getActions().first { it.type == UnitActionType.TriggerUnique }
+        assertEquals(uniqueText, triggerAction.id)
+        assertTrue(unitView.tryInvokeUnitAction(UnitActionType.TriggerUnique, triggerAction.id))
+        assertEquals("unit.action", received.last().type)
+        assertEquals(UnitActionType.TriggerUnique.name, received.last().name)
+        assertEquals(listOf(uniqueText), received.last().names)
+        assertTrue(unitView.tryInvokeTriggerUniqueAction(UniqueType.OneTimeEnterGoldenAge))
+        assertEquals(listOf(uniqueText), received.last().names)
+        val unique = envoy.getUniques().first { it.type == UniqueType.OneTimeEnterGoldenAge }
+        assertTrue(unitView.tryActivateUnitActionUnique(unique))
+        assertEquals(listOf(uniqueText), received.last().names)
+        assertTrue(gameView.civView.tryDismissPolicyPicker())
+        assertEquals("civ.dismissPolicyPicker", received.last().type)
+        assertTrue(gameView.civView.tryDismissMoveSpies())
+        assertEquals("civ.dismissMoveSpies", received.last().type)
+        assertFalse(civ.goldenAges.isGoldenAge())
+        assertEquals(2f, envoy.currentMovement)
+        assertTrue(civ.policies.shouldOpenPolicyPicker)
+        assertFalse(civ.espionageManager.dismissedShouldMoveSpies)
     }
 
 }

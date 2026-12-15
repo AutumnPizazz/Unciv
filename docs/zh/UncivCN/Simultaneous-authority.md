@@ -104,3 +104,13 @@ node scripts/check-docs-links.mjs .vitepress/dist
 尚未迁移：白名单外的模组单位特殊动作仍未接入；桌面/Android 真实界面、完整对局与生产服务仍须另行验收。
 
 验证：`./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`；服务端目录 `go build ./...`、`go vet ./...`、`golangci-lint run ./...`、`golangci-lint fmt --diff ./...`。本地 SQLite 协议检查覆盖回档删除后续回合、目标存档保持权威版本标记、待处理请求转为拒绝结果、修订号递增、处理进度与序号连续及读取回档检查点。
+
+## 阶段九验收
+
+补齐模组单位特殊动作与剩余界面入口。`TriggerUnique` 进入权威单位动作白名单，必须按 unique 文本传 id，由 `UnitActions` 在隔离副本校验可用性并执行；`MapUnitView.tryInvokeTriggerUniqueAction` 与 `tryActivateUnitActionUnique` 在权威客户端改为提交意图。政策选择器与间谍提示的关闭状态通过 `civ.dismissPolicyPicker`、`civ.dismissMoveSpies` 写回检查点。单位概览的晋升/升级入口在权威模式下按权威权限开放，城邦任务点击不再被误记为状态变更。权威执行副本复用已加载的规则集，避免每个请求重新合并整份规则集，同时保持测试模组对象一致。
+
+所有现有游戏状态修改界面入口均已接入意图或在权威模式下隐藏；开发控制台等调试入口不属于正常对局入口，未纳入权威同步。
+
+尚未完成：真实桌面/Android 界面与完整对局验收、移动端后台恢复、生产服务与超大存档性能验证。
+
+验证：`./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`。覆盖模组触发式单位动作的 id 校验与隔离执行、拒绝无效 id、提示关闭状态写回、View API 只提交意图，以及既有权威路径回归。

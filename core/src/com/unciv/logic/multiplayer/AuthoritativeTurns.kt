@@ -763,6 +763,8 @@ object AuthoritativeTurnExecutor {
                 if (unit == null) return rejected("The unit is no longer there")
                 val type = UnitActionType.entries.firstOrNull { it.name == intent.name }
                 if (type == null || type !in supportedUnitActions) return rejected("This action is not supported in simultaneous turns")
+                if (type == UnitActionType.TriggerUnique && intent.names.isEmpty())
+                    return rejected("This action is no longer available")
                 val action = UnitActions.getUnitActions(unit, type).firstOrNull {
                     it.action != null && (intent.names.isEmpty() || it.id == intent.names.first())
                 }?.action ?: return rejected("This action is no longer available")
@@ -1191,6 +1193,12 @@ object AuthoritativeTurnExecutor {
                 val choice = choices.getOrNull(intent.index) ?: return rejected("This event is no longer available")
                 choice.triggerChoice(civ, eventUnit)
             }
+            "civ.dismissPolicyPicker" -> {
+                civ.policies.shouldOpenPolicyPicker = false
+            }
+            "civ.dismissMoveSpies" -> {
+                civ.espionageManager.dismissedShouldMoveSpies = true
+            }
             "turn.ready" -> {
                 working.playersFinishedThisTurn.add(civ.civID)
                 if (working.civilizations.filter { it.isHuman() && !it.isSpectator && it.isAlive() }
@@ -1241,7 +1249,7 @@ object AuthoritativeTurnExecutor {
         // Use the save boundary so rejected execution cannot leak state through shared references.
         val copy = json().fromJson(GameInfo::class.java, json().toJson(source))
         copy.isExecutingAuthoritativeTurn = true
-        copy.setTransients()
+        copy.setTransients(source.ruleset)
         return copy
     }
 
@@ -1279,6 +1287,7 @@ object AuthoritativeTurnExecutor {
         UnitActionType.Upgrade,
         UnitActionType.Pillage,
         UnitActionType.CreateImprovement,
-        UnitActionType.Transform
+        UnitActionType.Transform,
+        UnitActionType.TriggerUnique
     )
 }

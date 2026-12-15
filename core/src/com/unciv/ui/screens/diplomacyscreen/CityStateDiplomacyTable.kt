@@ -512,7 +512,8 @@ class CityStateDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
         }
 
         questTable.onClick {
-            runSimultaneousDiplomacyChange { assignedQuest.onClickAction() }
+            // Quest clicks only navigate the map and never change game state.
+            assignedQuest.onClickAction()
         }
         return questTable
     }

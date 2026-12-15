@@ -62,7 +62,9 @@ open class UnitOverviewTabHelpers {
         val table = Table()
         val upgrades = unitView.getPossibleUpgrades().filter { it.isShownToPlayer }
         if (upgrades.isEmpty()) return null
-        val canEnable = actionContext.viewingPlayer.getCiv().isCurrentPlayer() && GUI.isAllowedChangeState()
+        val viewingCiv = actionContext.viewingPlayer.getCiv()
+        val canEnable = (viewingCiv.isCurrentPlayer() || viewingCiv.gameInfo.isAuthoritativeTurnsClient()) &&
+            GUI.isAllowedChangeStateOrAuthority()
 
         for (upgrade in upgrades) {
             val enable = canEnable && unitView.canUpgradeTo(upgrade.upgradedUnit)
@@ -95,7 +97,9 @@ open class UnitOverviewTabHelpers {
         // But the old way also had the mini-bug that PromotionPicker allows unit rename which wasn't reflected on the grid...
         // Now it always does rebuild all rows (as simple as actionContext.update instead of updatePromotionsTable).
         val promotionsTable = Table()
-        val canEnable = actionContext.viewingPlayer.getCiv().isCurrentPlayer() && GUI.isAllowedChangeState()
+        val viewingCiv = actionContext.viewingPlayer.getCiv()
+        val canEnable = (viewingCiv.isCurrentPlayer() || viewingCiv.gameInfo.isAuthoritativeTurnsClient()) &&
+            GUI.isAllowedChangeStateOrAuthority()
         updatePromotionsTable(promotionsTable, unitView, canEnable)
         val selectKey = unitView.id.toString()
 

@@ -366,10 +366,13 @@ class MapUnitView internal constructor(
     /** Invokes the first enabled [UnitActionType.TriggerUnique] action whose unique is of [uniqueType]
      *  @return whether an action was invoked */
     fun tryInvokeTriggerUniqueAction(uniqueType: UniqueType): Boolean {
-        if (gameView.isAuthorityClient()) return false
-        val action = UnitActions.getUnitActions(unit, UnitActionType.TriggerUnique)
-            .firstOrNull { it.action != null && it.associatedUnique?.type == uniqueType }?.action ?: return false
-        action.invoke()
+        val triggerAction = UnitActions.getUnitActions(unit, UnitActionType.TriggerUnique)
+            .firstOrNull { it.action != null && it.associatedUnique?.type == uniqueType } ?: return false
+        val submitted = submitAuthorityIntent(TurnIntent(civId = unit.owner, type = "unit.action",
+            unitId = unit.id, name = UnitActionType.TriggerUnique.name,
+            names = arrayListOf(triggerAction.id.orEmpty())))
+        if (submitted != null) return submitted
+        triggerAction.action?.invoke() ?: return false
         return true
     }
     /** `true` if this unit's civ may spread its religion with this unit at all */
@@ -378,7 +381,9 @@ class MapUnitView internal constructor(
     @Readonly fun canUseUnitActionUnique(unique: Unique): Boolean = UnitActionModifiers.canUse(unit, unique)
     /** Triggers [unique] on this unit's tile, and applies its action side effects (movement cost, consuming the unit, etc.) */
     fun tryActivateUnitActionUnique(unique: Unique): Boolean {
-        if (gameView.isAuthorityClient()) return false
+        val submitted = submitAuthorityIntent(TurnIntent(civId = unit.owner, type = "unit.action",
+            unitId = unit.id, name = UnitActionType.TriggerUnique.name, names = arrayListOf(unique.text)))
+        if (submitted != null) return submitted
         UniqueTriggerActivation.triggerUnique(unique, unit.civ, unit = unit, tile = unit.currentTile)
         UnitActionModifiers.activateSideEffects(unit, unique)
         return true

@@ -102,3 +102,13 @@ Administrators can roll back authoritative rooms. Rollback removes saves and pre
 Still unmigrated: mod unit special actions outside the allowlist remain unwired. Real desktop/Android UI flows, complete games, and the production service still require separate acceptance.
 
 Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`; in the service directory `go build ./...`, `go vet ./...`, `golangci-lint run ./...`, and `golangci-lint fmt --diff ./...`. A local SQLite protocol check covered deleting later turns, preserving the authority marker on the target save, rejecting pending requests, incrementing the revision, continuity of processed sequence and next sequence, and reading the rolled-back checkpoint.
+
+## Stage 9 acceptance
+
+Remaining mod unit actions and UI entries are wired. `TriggerUnique` joins the authoritative unit-action allowlist, requires the unique text as its id, and is validated and executed by `UnitActions` on the isolated copy. `MapUnitView.tryInvokeTriggerUniqueAction` and `tryActivateUnitActionUnique` submit intents on authoritative clients. Policy-picker and spy-prompt dismissals persist through `civ.dismissPolicyPicker` and `civ.dismissMoveSpies`. Unit-overview promotion and upgrade entries follow authority permissions, and clicking city-state quests no longer records a state-change operation. Authority execution copies reuse the loaded ruleset instead of rebuilding the combined ruleset per request, keeping test mod objects consistent.
+
+All existing game-state-mutating UI entries either submit intents or are hidden in authority mode; debugging entries such as the developer console are not normal gameplay entry points and remain outside authority synchronization.
+
+Remaining: real desktop/Android UI and complete-game acceptance, mobile background recovery, the production service, and very large save performance validation.
+
+Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`. Covers id validation and isolated execution of mod-triggered unit actions, rejection of missing ids, dismissal persistence, View API intent-only behavior, and existing authority regressions.
