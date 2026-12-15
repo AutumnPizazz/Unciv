@@ -9,13 +9,20 @@ import com.unciv.logic.battle.Battle
 import com.unciv.logic.battle.CityCombatant
 import com.unciv.logic.battle.MapUnitCombatant
 import com.unciv.logic.battle.TargetHelper
+import com.unciv.logic.city.City
+import com.unciv.logic.city.CityFocus
 import com.unciv.logic.map.MapPathing
 import com.unciv.logic.map.mapunit.MapUnit
 import com.unciv.logic.map.mapunit.PossibleUpgrade
 import com.unciv.logic.map.mapunit.actions.UnitActions
 import com.unciv.logic.map.tile.RoadStatus
+import com.unciv.logic.map.tile.Tile
 import com.unciv.models.UnitActionType
+import com.unciv.models.ruleset.Building
+import com.unciv.models.ruleset.Building.BuildingType
+import com.unciv.models.ruleset.IConstruction
 import com.unciv.models.ruleset.INonPerpetualConstruction
+import com.unciv.models.ruleset.PerpetualConstruction
 import com.unciv.models.ruleset.unique.GameContext
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.stats.Stat
@@ -87,6 +94,24 @@ object AuthoritativeTurnExecutor {
         val unit = civ.units.getUnitById(intent.unitId)
         val city = civ.cities.firstOrNull { it.id == intent.cityId }
         fun rejected(reason: String) = TurnIntentExecution(checkpoint, false, reason)
+        fun resolveConstruction(name: String): IConstruction? =
+            working.ruleset.buildings[name] ?: working.ruleset.units[name]
+                ?: PerpetualConstruction.getConstruction(name, working.ruleset)
+        fun canClaimTile(city: City, tile: Tile): Boolean {
+            val owningCity = tile.getCity() ?: return false
+            if (owningCity.civ != city.civ || owningCity === city || tile.isCityCenter()) return false
+            if (city.expansion.isFirstRingTile(tile) || owningCity.expansion.isFirstRingTile(tile)) return false
+            if (!city.expansion.isWithinClaimRange(tile) || !owningCity.expansion.isWithinClaimRange(tile)) return false
+            if (tile.improvementCreatedByCreatesOneImprovement != null) return false
+            if (!working.ruleset.modOptions.hasUnique(UniqueType.AllowTileClaim)) return false
+            return tile.neighbors.any { it.getCity() === city }
+        }
+        fun purchaseTile(city: City, tile: Tile): Boolean {
+            if (!city.expansion.canBuyTile(tile)) return false
+            if (!working.gameParameters.godMode && civ.gold < city.expansion.getGoldCostOfTile(tile)) return false
+            city.expansion.buyTile(tile)
+            return true
+        }
         when (intent.type) {
             "unit.rename" -> {
                 if (unit == null || intent.name.length > 64) return TurnIntentExecution(checkpoint, false, "The unit is no longer there")
@@ -216,8 +241,246 @@ object AuthoritativeTurnExecutor {
                     return rejected("This construction cannot be purchased")
                 if (intent.index != -1 && city.cityConstructions.constructionQueue.getOrNull(intent.index) != intent.name)
                     return rejected("This construction cannot be purchased")
-                if (!city.cityConstructions.purchaseConstruction(construction, intent.index, false, stat))
+                val tile = if (intent.flag) working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This construction cannot be purchased")
+                    else null
+                val improvement = (construction as? Building)?.getImprovementToCreate(working.ruleset, civ)
+                if (improvement != null && tile != null && !city.cityConstructions.canPlaceCreateOneImprovementOn(improvement, tile))
                     return rejected("This construction cannot be purchased")
+                if (improvement == null && tile != null) return rejected("This construction cannot be purchased")
+                if (!city.cityConstructions.purchaseConstruction(construction, intent.index, false, stat, tile))
+                    return rejected("This construction cannot be purchased")
+            }
+            "city.purchaseVariable" -> {
+                val variableName = intent.names.firstOrNull()
+                val construction = (working.ruleset.units[intent.name] ?: working.ruleset.buildings[intent.name]) as? INonPerpetualConstruction
+                if (city == null || variableName == null || construction == null)
+                    return rejected("This construction cannot be purchased")
+                val cost = construction.getVariableBuyCost(city, variableName) ?: return rejected("This construction cannot be purchased")
+                if (!city.cityConstructions.isConstructionPurchaseAllowed(construction, variableName, cost))
+                    return rejected("This construction cannot be purchased")
+                if (intent.index != -1 && city.cityConstructions.constructionQueue.getOrNull(intent.index) != intent.name)
+                    return rejected("This construction cannot be purchased")
+                val tile = if (intent.flag) working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This construction cannot be purchased")
+                    else null
+                val improvement = (construction as? Building)?.getImprovementToCreate(working.ruleset, civ)
+                if (improvement != null && tile != null && !city.cityConstructions.canPlaceCreateOneImprovementOn(improvement, tile))
+                    return rejected("This construction cannot be purchased")
+                if (improvement == null && tile != null) return rejected("This construction cannot be purchased")
+                if (!city.cityConstructions.purchaseConstruction(construction, intent.index, false, variableName, tile))
+                    return rejected("This construction cannot be purchased")
+            }
+            "city.rename" -> {
+                if (city == null || intent.name.isEmpty() || intent.name.length > 100) return rejected("This action is no longer available")
+                city.name = intent.name
+            }
+            "city.annex" -> {
+                if (city == null || !city.isPuppet || civ.hasUnique(UniqueType.MayNotAnnexCities))
+                    return rejected("This action is no longer available")
+                city.annexCity()
+            }
+            "city.raze" -> {
+                if (city == null) return rejected("This action is no longer available")
+                if (intent.flag) {
+                    if (city.isPuppet || !city.canBeDestroyed()) return rejected("This action is no longer available")
+                } else if (!city.isBeingRazed) return rejected("This action is no longer available")
+                city.isBeingRazed = intent.flag
+            }
+            "city.sellBuilding" -> {
+                val building = working.ruleset.buildings[intent.name] ?: return rejected("This building cannot be sold")
+                if (city == null || !city.cityConstructions.isBuilt(building.name) || !building.isSellable() ||
+                    city.isPuppet || civ.civConstructions.hasFreeBuilding(city, building) ||
+                    city.hasSoldBuildingThisTurn && !working.gameParameters.godMode)
+                    return rejected("This building cannot be sold")
+                city.sellBuilding(building)
+            }
+            "city.savedPromotion" -> {
+                if (city == null || working.ruleset.units[intent.name] == null) return rejected("This action is no longer available")
+                city.unitShouldUseSavedPromotion[intent.name] = intent.flag
+            }
+            "city.buyTile" -> {
+                val tile = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This tile cannot be purchased")
+                if (city == null || !purchaseTile(city, tile)) return rejected("This tile cannot be purchased")
+                city.reassignPopulation()
+            }
+            "city.buyTiles" -> {
+                if (city == null || intent.names.isEmpty()) return rejected("This tile cannot be purchased")
+                val tiles = ArrayList<Tile>()
+                for (encoded in intent.names) {
+                    val parts = encoded.split(",")
+                    if (parts.size != 2) return rejected("This tile cannot be purchased")
+                    val x = parts[0].toIntOrNull() ?: return rejected("This tile cannot be purchased")
+                    val y = parts[1].toIntOrNull() ?: return rejected("This tile cannot be purchased")
+                    tiles.add(working.tileMap.getOrNull(x, y) ?: return rejected("This tile cannot be purchased"))
+                }
+                for (tile in tiles) if (!purchaseTile(city, tile)) return rejected("This tile cannot be purchased")
+                city.reassignPopulation()
+            }
+            "city.claimTile" -> {
+                val tile = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This tile cannot be claimed")
+                if (city == null || !canClaimTile(city, tile)) return rejected("This tile cannot be claimed")
+                city.expansion.takeOwnership(tile)
+            }
+            "city.toggleAutoLock" -> {
+                if (city == null) return rejected("This action is no longer available")
+                city.autoLockTiles = intent.flag
+            }
+            "city.workTile" -> {
+                val tile = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This tile cannot be worked")
+                if (city == null || city.isPuppet || tile !in city.getWorkableTiles()) return rejected("This tile cannot be worked")
+                if (!city.workTile(tile)) return rejected("This tile cannot be worked")
+                if (intent.flag && city.isWorked(tile)) city.lockTile(tile)
+            }
+            "city.stopWorkingTile" -> {
+                val tile = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This tile cannot be worked")
+                if (city == null || city.isPuppet || !city.stopWorkingTile(tile)) return rejected("This tile cannot be worked")
+            }
+            "city.lockTile" -> {
+                val tile = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This tile cannot be locked")
+                if (city == null || !city.isWorked(tile) || !city.lockTile(tile)) return rejected("This tile cannot be locked")
+            }
+            "city.unlockTile" -> {
+                val tile = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This tile cannot be unlocked")
+                if (city == null || !city.unlockTile(tile)) return rejected("This tile cannot be unlocked")
+            }
+            "city.reassignPopulation" -> {
+                if (city == null) return rejected("This action is no longer available")
+                city.reassignPopulation(intent.flag)
+            }
+            "city.avoidGrowth" -> {
+                if (city == null) return rejected("This action is no longer available")
+                city.avoidGrowth = intent.flag
+                city.reassignPopulation()
+            }
+            "city.focus" -> {
+                val focus = CityFocus.entries.firstOrNull { it.name == intent.name } ?: return rejected("This action is no longer available")
+                if (city == null) return rejected("This action is no longer available")
+                city.setCityFocus(focus)
+                city.reassignPopulation()
+            }
+            "city.manualSpecialists" -> {
+                if (city == null) return rejected("This action is no longer available")
+                city.manualSpecialists = intent.flag
+                if (!intent.flag) city.reassignPopulation() else city.cityStats.update()
+            }
+            "city.specialist" -> {
+                if (city == null || city.isPuppet || intent.name !in working.ruleset.specialists) return rejected("This specialist is no longer available")
+                val assigned = city.population.getNewSpecialists()[intent.name]
+                if (intent.index == 1) {
+                    val maxSpecialists = city.population.getMaxSpecialists()[intent.name]
+                    if (assigned >= maxSpecialists || city.population.getFreePopulation() <= 0)
+                        return rejected("This specialist is no longer available")
+                } else if (intent.index == -1) {
+                    if (assigned <= 0) return rejected("This specialist is no longer available")
+                } else return rejected("This specialist is no longer available")
+                city.population.specialistAllocations.add(intent.name, intent.index)
+                city.manualSpecialists = true
+                city.cityStats.update()
+            }
+            "city.queue" -> {
+                val construction = resolveConstruction(intent.name)
+                if (city == null || construction == null ||
+                    construction is Building && construction.hasCreateOneImprovementUnique() ||
+                    !construction.isBuildable(city.cityConstructions) || !city.cityConstructions.canAddToQueue(construction))
+                    return rejected("This construction is no longer available")
+                city.cityConstructions.addToQueue(construction, addToTop = intent.flag)
+            }
+            "city.queueTile" -> {
+                val building = working.ruleset.buildings[intent.name] as? Building ?: return rejected("This construction is no longer available")
+                val tile = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This construction is no longer available")
+                val improvement = building.getImprovementToCreate(working.ruleset, civ) ?: return rejected("This construction is no longer available")
+                if (city == null || !city.cityConstructions.canAddToQueue(building) ||
+                    !city.cityConstructions.canPlaceCreateOneImprovementOn(improvement, tile))
+                    return rejected("This construction is no longer available")
+                city.cityConstructions.addToQueue(building, tile = tile)
+            }
+            "city.queueRemove" -> {
+                if (city == null || intent.index !in city.cityConstructions.constructionQueue.indices)
+                    return rejected("This construction is no longer available")
+                city.cityConstructions.removeFromQueue(intent.index, false)
+            }
+            "city.queueRaise" -> {
+                if (city == null || intent.index !in city.cityConstructions.constructionQueue.indices)
+                    return rejected("This construction is no longer available")
+                city.cityConstructions.raisePriority(intent.index)
+            }
+            "city.queueLower" -> {
+                if (city == null || intent.index !in city.cityConstructions.constructionQueue.indices)
+                    return rejected("This construction is no longer available")
+                city.cityConstructions.lowerPriority(intent.index)
+            }
+            "city.queueTop" -> {
+                if (city == null || intent.index !in city.cityConstructions.constructionQueue.indices ||
+                    PerpetualConstruction.isNamePerpetual(city.cityConstructions.constructionQueue[intent.index], working.ruleset))
+                    return rejected("This construction is no longer available")
+                city.cityConstructions.moveEntryToTop(intent.index)
+            }
+            "city.queueEnd" -> {
+                if (city == null || intent.index !in city.cityConstructions.constructionQueue.indices ||
+                    PerpetualConstruction.isNamePerpetual(city.cityConstructions.constructionQueue[intent.index], working.ruleset))
+                    return rejected("This construction is no longer available")
+                city.cityConstructions.moveEntryToEnd(intent.index)
+            }
+            "city.removeQueueAll" -> {
+                if (city == null || resolveConstruction(intent.name) == null ||
+                    intent.name !in city.cityConstructions.constructionQueue)
+                    return rejected("This construction is no longer available")
+                city.cityConstructions.removeAllByName(intent.name)
+            }
+            "city.disableConstruction" -> {
+                if (city == null || resolveConstruction(intent.name) == null) return rejected("This construction is no longer available")
+                city.disabledConstructions.add(intent.name)
+            }
+            "city.enableConstruction" -> {
+                if (city == null || resolveConstruction(intent.name) == null) return rejected("This construction is no longer available")
+                city.disabledConstructions.remove(intent.name)
+            }
+            "civ.disableConstruction" -> {
+                if (resolveConstruction(intent.name) == null) return rejected("This construction is no longer available")
+                for (c in civ.cities) c.disabledConstructions.add(intent.name)
+                civ.disabledCityConstructions.add(intent.name)
+            }
+            "civ.enableConstruction" -> {
+                if (resolveConstruction(intent.name) == null) return rejected("This construction is no longer available")
+                for (c in civ.cities) c.disabledConstructions.remove(intent.name)
+                civ.disabledCityConstructions.remove(intent.name)
+            }
+            "civ.addConstructionAll", "civ.addConstructionTopAll", "civ.removeConstructionAll" -> {
+                val construction = resolveConstruction(intent.name)
+                if (construction == null || construction is Building && construction.type != BuildingType.Building ||
+                    construction is Building && intent.type == "civ.addConstructionAll" && construction.hasCreateOneImprovementUnique() ||
+                    civ.cities.size <= 1)
+                    return rejected("This construction is no longer available")
+                val candidates = civ.cities.filterNot { it.isPuppet || it.isInResistance() || it.isBeingRazed }
+                if (candidates.isEmpty()) return rejected("This construction is no longer available")
+                var changed = false
+                for (targetCity in candidates) {
+                    val constructions = targetCity.cityConstructions
+                    when (intent.type) {
+                        "civ.addConstructionAll" -> {
+                            if (construction is PerpetualConstruction && construction.name in constructions.constructionQueue) continue
+                            if (!constructions.canAddToQueue(construction)) continue
+                            constructions.addToQueue(construction)
+                            changed = true
+                        }
+                        "civ.addConstructionTopAll" -> {
+                            val index = constructions.constructionQueue.indexOf(construction.name)
+                            if (index > 0) {
+                                constructions.moveEntryToTop(index)
+                                changed = true
+                            } else if (!(construction is Building && construction.hasCreateOneImprovementUnique()) &&
+                                constructions.canAddToQueue(construction)) {
+                                constructions.addToQueue(construction, addToTop = true)
+                                changed = true
+                            }
+                        }
+                        "civ.removeConstructionAll" -> {
+                            if (construction.name !in constructions.constructionQueue) continue
+                            constructions.removeAllByName(construction.name)
+                            changed = true
+                        }
+                    }
+                }
+                if (!changed) return rejected("This construction is no longer available")
             }
             "unit.action" -> {
                 if (unit == null) return rejected("The unit is no longer there")
@@ -241,12 +504,6 @@ object AuthoritativeTurnExecutor {
                     if (TargetHelper.getBombardableTiles(city).none { it == target }) return rejected("This action is no longer available")
                     Battle.attackOrNuke(CityCombatant(city), AttackableTile(city.getCenterTile(), target, 0f, null))
                 }
-            }
-            "city.queue" -> {
-                val construction = working.ruleset.units[intent.name] ?: working.ruleset.buildings[intent.name]
-                if (city == null || construction == null || !construction.isBuildable(city.cityConstructions) ||
-                    !city.cityConstructions.canAddToQueue(construction)) return rejected("This construction is no longer available")
-                city.cityConstructions.addToQueue(intent.name)
             }
             "tech.choose" -> {
                 val available = civ.tech.researchedTechnologies.mapTo(HashSet()) { it.name }

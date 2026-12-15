@@ -7,6 +7,8 @@ import com.unciv.logic.civilization.diplomacy.DiplomacyManager
 import com.unciv.logic.civilization.diplomacy.DiplomaticStatus
 import com.unciv.json.json
 import com.unciv.logic.GameInfo
+import com.unciv.logic.city.CityFocus
+import com.unciv.models.ruleset.PerpetualConstruction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -372,4 +374,163 @@ class AuthoritativeTurnExecutorTest {
         assertEquals("Fortify",
             fortified.gameInfo.getCivilization(civ.civID).units.getUnitById(unit.id)!!.action)
     }
+
+    @Test
+    fun cityQueueAndAllCityQueueOperationsExecuteOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(6) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val city = fixture.addCity(civ, fixture.getTile(0, 0))
+        val secondCity = fixture.addCity(civ, fixture.getTile(2, 0))
+        city.cityConstructions.editQueue { clear() }
+        secondCity.cityConstructions.editQueue { clear() }
+
+        val added = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.queue", name = "Warrior"
+        ))
+        assertTrue(added.reason, added.accepted)
+        val addedUnit = AuthoritativeTurnExecutor.execute(added.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.queue", name = "Worker"
+        ))
+        assertTrue(addedUnit.reason, addedUnit.accepted)
+        assertEquals(listOf("Warrior", "Worker"),
+            addedUnit.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }.cityConstructions.constructionQueue)
+        val raised = AuthoritativeTurnExecutor.execute(addedUnit.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.queueRaise", index = 1
+        ))
+        assertTrue(raised.reason, raised.accepted)
+        assertEquals(listOf("Worker", "Warrior"),
+            raised.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }.cityConstructions.constructionQueue)
+        val removed = AuthoritativeTurnExecutor.execute(raised.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.queueRemove", index = 0
+        ))
+        assertTrue(removed.reason, removed.accepted)
+        assertEquals(listOf("Warrior"),
+            removed.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }.cityConstructions.constructionQueue)
+        assertTrue(city.cityConstructions.constructionQueue.isEmpty())
+        assertTrue(secondCity.cityConstructions.constructionQueue.isEmpty())
+
+        val allAdded = AuthoritativeTurnExecutor.execute(removed.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "civ.addConstructionAll", name = "Warrior"
+        ))
+        assertTrue(allAdded.reason, allAdded.accepted)
+        for (resultCity in allAdded.gameInfo.getCivilization(civ.civID).cities)
+            assertTrue("Warrior" in resultCity.cityConstructions.constructionQueue)
+        val allRemoved = AuthoritativeTurnExecutor.execute(allAdded.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "civ.removeConstructionAll", name = "Warrior"
+        ))
+        assertTrue(allRemoved.reason, allRemoved.accepted)
+        for (resultCity in allRemoved.gameInfo.getCivilization(civ.civID).cities) {
+            assertTrue("Warrior" !in resultCity.cityConstructions.constructionQueue)
+            assertTrue(resultCity.cityConstructions.constructionQueue.isEmpty()
+                || resultCity.cityConstructions.constructionQueue == listOf(PerpetualConstruction.Idle.name))
+        }
+    }
+
+    @Test
+    fun cityTileAndCitizenActionsExecuteOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(5) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val city = fixture.addCity(civ, fixture.getTile(0, 0), initialPopulation = 2)
+        civ.addGold(1000)
+        val unownedTile = fixture.getTile(2, 0)
+        assertNull(unownedTile.getCity())
+
+        val bought = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.buyTile",
+            x = unownedTile.position.x, y = unownedTile.position.y
+        ))
+        assertTrue(bought.reason, bought.accepted)
+        assertEquals(city.id, bought.gameInfo.tileMap[2, 0].getCity()?.id)
+        assertNull(fixture.getTile(2, 0).getCity())
+        assertTrue(bought.gameInfo.getCivilization(civ.civID).gold < 1000)
+        assertEquals(1000, civ.gold)
+
+        val ownedTile = fixture.getTile(1, 0)
+        city.expansion.takeOwnership(ownedTile)
+        city.clearWorkedTiles()
+        val worked = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.workTile",
+            x = ownedTile.position.x, y = ownedTile.position.y, flag = true
+        ))
+        assertTrue(worked.reason, worked.accepted)
+        val workedCity = worked.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }
+        assertTrue(workedCity.isWorked(workedCity.getCenterTile().tileMap[1, 0]))
+        assertTrue(workedCity.lockedTiles.contains(ownedTile.position))
+        assertFalse(city.isWorked(ownedTile))
+
+        val stopped = AuthoritativeTurnExecutor.execute(worked.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.stopWorkingTile",
+            x = ownedTile.position.x, y = ownedTile.position.y
+        ))
+        assertTrue(stopped.reason, stopped.accepted)
+        val stoppedCity = stopped.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }
+        assertFalse(stoppedCity.isWorked(stoppedCity.getCenterTile().tileMap[1, 0]))
+
+        val focused = AuthoritativeTurnExecutor.execute(stopped.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.focus", name = CityFocus.GoldFocus.name
+        ))
+        assertTrue(focused.reason, focused.accepted)
+        assertEquals(CityFocus.GoldFocus,
+            focused.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }.getCityFocus())
+        val avoided = AuthoritativeTurnExecutor.execute(focused.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.avoidGrowth", flag = true
+        ))
+        assertTrue(avoided.reason, avoided.accepted)
+        assertTrue(avoided.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }.avoidGrowth)
+        assertEquals(CityFocus.NoFocus, city.getCityFocus())
+        assertFalse(city.avoidGrowth)
+    }
+
+    @Test
+    fun cityBuildingsSpecialistsRenamingAndAnnexExecuteOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val city = fixture.addCity(civ, fixture.getTile(0, 0), initialPopulation = 2)
+        city.cityConstructions.addBuilding("Amphitheater")
+        city.clearWorkedTiles()
+
+        val assigned = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.specialist", name = "Artist", index = 1
+        ))
+        assertTrue(assigned.reason, assigned.accepted)
+        val assignedCity = assigned.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }
+        assertEquals(1, assignedCity.population.specialistAllocations["Artist"])
+        assertTrue(assignedCity.manualSpecialists)
+        assertTrue(city.population.specialistAllocations.isEmpty())
+        val unassigned = AuthoritativeTurnExecutor.execute(assigned.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.specialist", name = "Artist", index = -1
+        ))
+        assertTrue(unassigned.reason, unassigned.accepted)
+        val unassignedCity = unassigned.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }
+        assertEquals(0, unassignedCity.population.specialistAllocations["Artist"])
+
+        val sold = AuthoritativeTurnExecutor.execute(unassigned.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.sellBuilding", name = "Amphitheater"
+        ))
+        assertTrue(sold.reason, sold.accepted)
+        val soldCity = sold.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }
+        assertFalse(soldCity.cityConstructions.isBuilt("Amphitheater"))
+        assertTrue(sold.gameInfo.getCivilization(civ.civID).gold > 0)
+        assertTrue(city.cityConstructions.isBuilt("Amphitheater"))
+        assertEquals(0, civ.gold)
+
+        city.isPuppet = true
+        val renamed = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.rename", name = "Nova"
+        ))
+        assertTrue(renamed.reason, renamed.accepted)
+        val renamedCity = renamed.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }
+        assertEquals("Nova", renamedCity.name)
+        val annexed = AuthoritativeTurnExecutor.execute(renamed.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, cityId = city.id, type = "city.annex"
+        ))
+        assertTrue(annexed.reason, annexed.accepted)
+        assertFalse(annexed.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }.isPuppet)
+        assertTrue(city.isPuppet)
+        assertTrue(city.name != "Nova")
+    }
+
 }

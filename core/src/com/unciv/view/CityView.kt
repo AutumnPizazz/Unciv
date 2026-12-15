@@ -158,7 +158,18 @@ class CityView(city: City,
         return viewer.isCurrentPlayer()
     }
 
+    private fun submitCityIntent(type: String, x: Int = 0, y: Int = 0, name: String = "",
+                                 index: Int = -1, flag: Boolean = false,
+                                 names: ArrayList<String> = ArrayList()): Boolean? =
+        submitAuthorityIntent(TurnIntent(
+            civId = city.civ.civID, cityId = city.id, type = type,
+            x = x, y = y, name = name, index = index, flag = flag, names = names
+        ))
+
     fun tryLockTile(tileView: TileView): Boolean {
+        val position = tileView.position()
+        val submitted = submitCityIntent("city.lockTile", x = position.x, y = position.y)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         if (!isWorked(tileView)) return false
         var result = false
@@ -166,24 +177,58 @@ class CityView(city: City,
         return result
     }
     fun tryUnlockTile(tileView: TileView): Boolean {
+        val position = tileView.position()
+        val submitted = submitCityIntent("city.unlockTile", x = position.x, y = position.y)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         var result = false
         runSimultaneousCityChange { result = city.unlockTile(getTile(tileView)) }
         return result
     }
     fun tryBuyTile(tileView: TileView): Boolean {
+        val position = tileView.position()
+        val submitted = submitCityIntent("city.buyTile", x = position.x, y = position.y)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         if (!city.expansion.canBuyTile(getTile(tileView))) return false
         runSimultaneousCityChange { city.expansion.buyTile(getTile(tileView)) }
         return true
     }
-    fun tryWorkTile(tileView: TileView): Boolean {
+    fun tryBuyTiles(tileViews: Collection<TileView>): Boolean {
+        if (tileViews.isEmpty()) return false
+        val names = ArrayList<String>(tileViews.size)
+        for (tileView in tileViews) {
+            val position = tileView.position()
+            names.add("${position.x},${position.y}")
+        }
+        val submitted = submitCityIntent("city.buyTiles", names = names)
+        if (submitted != null) return submitted
+        if (!canChangeState()) return false
+        try {
+            for (tileView in tileViews) {
+                if (!city.expansion.canBuyTile(getTile(tileView))) return false
+                runSimultaneousCityChange { city.expansion.buyTile(getTile(tileView)) }
+            }
+        } catch (ex: Exception) {
+            if (ex::class.simpleName != "NotEnoughGoldToBuyTileException") throw ex
+            return false
+        }
+        return true
+    }
+    fun tryWorkTile(tileView: TileView, lockTile: Boolean = false): Boolean {
+        val position = tileView.position()
+        val submitted = submitCityIntent("city.workTile", x = position.x, y = position.y,
+            flag = lockTile || city.autoLockTiles)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         var result = false
         runSimultaneousCityChange { result = city.workTile(getTile(tileView)) }
         return result
     }
     fun tryStopWorkingTile(tileView: TileView): Boolean {
+        val position = tileView.position()
+        val submitted = submitCityIntent("city.stopWorkingTile", x = position.x, y = position.y)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         var result = false
         runSimultaneousCityChange { result = city.stopWorkingTile(getTile(tileView)) }
@@ -193,14 +238,21 @@ class CityView(city: City,
      *  simultaneous-turn recording: the change only survived because settlement reconciled it as a
      *  catch-all, and was lost outright when the player never submitted the turn. */
     fun tryAutoLockTile(tileView: TileView) {
+        val position = tileView.position()
+        val submitted = submitCityIntent("city.lockTile", x = position.x, y = position.y)
+        if (submitted != null) return
         runSimultaneousCityChange { city.lockTile(getTile(tileView)) }
     }
     /** Toggle the city's auto-lock setting inside the simultaneous-turn recording wrapper. */
     fun toggleAutoLockTiles() {
+        val submitted = submitCityIntent("city.toggleAutoLock", flag = !city.autoLockTiles)
+        if (submitted != null) return
         runSimultaneousCityChange { city.autoLockTiles = !city.autoLockTiles }
     }
     /** Claim an unowned tile for this city inside the simultaneous-turn recording wrapper. */
     fun tryClaimTile(tile: Tile) {
+        val submitted = submitCityIntent("city.claimTile", x = tile.position.x, y = tile.position.y)
+        if (submitted != null) return
         runSimultaneousCityChange { city.expansion.takeOwnership(tile) }
     }
     private fun runSimultaneousCityChange(action: () -> Unit) {
@@ -211,25 +263,30 @@ class CityView(city: City,
     }
 
     fun tryAddToQueue(name: String): Boolean {
-        val submitted = submitAuthorityIntent(TurnIntent(
-            civId = city.civ.civID, type = "city.queue", cityId = city.id, name = name))
+        val submitted = submitCityIntent("city.queue", name = name)
         if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.cityConstructions.addToQueue(name) }
         return true
     }
     fun tryRemoveFromQueue(index: Int, automatic: Boolean): Boolean {
+        val submitted = submitCityIntent("city.queueRemove", index = index)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.cityConstructions.removeFromQueue(index, automatic) }
         return true
     }
     fun tryRaisePriority(index: Int): Int? {
+        val submitted = submitCityIntent("city.queueRaise", index = index)
+        if (submitted != null) return if (submitted) (index - 1).coerceAtLeast(0) else null
         if (!canChangeState()) return null
         var result: Int? = null
         runSimultaneousCityChange { result = city.cityConstructions.raisePriority(index) }
         return result
     }
     fun tryLowerPriority(index: Int): Int? {
+        val submitted = submitCityIntent("city.queueLower", index = index)
+        if (submitted != null) return if (submitted) (index + 1).coerceAtMost(city.cityConstructions.constructionQueue.lastIndex.coerceAtLeast(0)) else null
         if (!canChangeState()) return null
         var result: Int? = null
         runSimultaneousCityChange { result = city.cityConstructions.lowerPriority(index) }
@@ -247,21 +304,30 @@ class CityView(city: City,
         return true
     }
     fun tryRenameCity(name: String): Boolean {
+        val submitted = submitCityIntent("city.rename", name = name)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.name = name }
         return true
     }
     fun tryAnnexCity(): Boolean {
+        val submitted = submitCityIntent("city.annex")
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.annexCity() }
         return true
     }
     fun trySetRazing(raze: Boolean): Boolean {
+        val submitted = submitCityIntent("city.raze", flag = raze)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.isBeingRazed = raze }
         return true
     }
     fun tryAddToQueueWithTile(construction: IConstruction, tileView: TileView): Boolean {
+        val position = tileView.position()
+        val submitted = submitCityIntent("city.queueTile", x = position.x, y = position.y, name = construction.name)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange {
             city.cityConstructions.addToQueue(construction, tile = tileView.unwrap())
@@ -269,51 +335,71 @@ class CityView(city: City,
         return true
     }
     fun trySetUnitShouldUseSavedPromotion(baseUnit: String, value: Boolean): Boolean {
+        val submitted = submitCityIntent("city.savedPromotion", name = baseUnit, flag = value)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.unitShouldUseSavedPromotion[baseUnit] = value }
         return true
     }
     fun trySellBuilding(construction: Building): Boolean {
+        val submitted = submitCityIntent("city.sellBuilding", name = construction.name)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.sellBuilding(construction) }
         return true
     }
     fun tryMoveEntryToTop(index: Int): Boolean {
+        val submitted = submitCityIntent("city.queueTop", index = index)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.cityConstructions.moveEntryToTop(index) }
         return true
     }
     fun tryMoveEntryToEnd(index: Int): Boolean {
+        val submitted = submitCityIntent("city.queueEnd", index = index)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.cityConstructions.moveEntryToEnd(index) }
         return true
     }
     fun tryAddToQueueConstruction(construction: IConstruction, addToTop: Boolean = false): Boolean {
+        val submitted = submitCityIntent("city.queue", name = construction.name, flag = addToTop)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.cityConstructions.addToQueue(construction, addToTop = addToTop) }
         return true
     }
     fun tryRemoveAllByName(name: String): Boolean {
+        val submitted = submitCityIntent("city.removeQueueAll", name = name)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.cityConstructions.removeAllByName(name) }
         return true
     }
     fun tryDisableConstruction(name: String): Boolean {
+        val submitted = submitCityIntent("city.disableConstruction", name = name)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.disabledConstructions.add(name) }
         return true
     }
     fun tryEnableConstruction(name: String): Boolean {
+        val submitted = submitCityIntent("city.enableConstruction", name = name)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.disabledConstructions.remove(name) }
         return true
     }
     fun tryReassignPopulation(resetLocked: Boolean = false): Boolean {
+        val submitted = submitCityIntent("city.reassignPopulation", flag = resetLocked)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.reassignPopulation(resetLocked) }
         return true
     }
     fun tryToggleAvoidGrowth(): Boolean {
+        val submitted = submitCityIntent("city.avoidGrowth", flag = !city.avoidGrowth)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange {
             city.avoidGrowth = !city.avoidGrowth
@@ -322,11 +408,15 @@ class CityView(city: City,
         return true
     }
     fun tryEnableManualSpecialists(): Boolean {
+        val submitted = submitCityIntent("city.manualSpecialists", flag = true)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.manualSpecialists = true }
         return true
     }
     fun tryDisableManualSpecialists(): Boolean {
+        val submitted = submitCityIntent("city.manualSpecialists", flag = false)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange {
             city.manualSpecialists = false
@@ -335,6 +425,8 @@ class CityView(city: City,
         return true
     }
     fun tryAssignSpecialist(specialistName: String): Boolean {
+        val submitted = submitCityIntent("city.specialist", name = specialistName, index = 1)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange {
             city.population.specialistAllocations.add(specialistName, 1)
@@ -344,6 +436,8 @@ class CityView(city: City,
         return true
     }
     fun tryUnassignSpecialist(specialistName: String): Boolean {
+        val submitted = submitCityIntent("city.specialist", name = specialistName, index = -1)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange {
             city.population.specialistAllocations.add(specialistName, -1)
@@ -353,6 +447,8 @@ class CityView(city: City,
         return true
     }
     fun trySetCityFocus(focus: CityFocus): Boolean {
+        val submitted = submitCityIntent("city.focus", name = focus.name)
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange {
             city.setCityFocus(focus)

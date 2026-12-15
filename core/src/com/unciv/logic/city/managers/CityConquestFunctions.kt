@@ -175,7 +175,7 @@ class CityConquestFunctions(val city: City) {
         city.avoidGrowth = false
         city.setCityFocus(CityFocus.NoFocus)
         city.cityStats.update()
-        GUI.setUpdateWorldOnNextRender()
+        if (!city.civ.gameInfo.isExecutingAuthoritativeTurn) GUI.setUpdateWorldOnNextRender()
     }
 
     private fun diplomaticRepercussionsForConqueringCity(oldCiv: Civilization, conqueringCiv: Civilization) {

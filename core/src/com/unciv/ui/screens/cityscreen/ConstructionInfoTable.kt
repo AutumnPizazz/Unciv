@@ -178,9 +178,10 @@ class ConstructionInfoTable(val cityScreen: CityScreen) : Table() {
                 add(sellBuildingButton).padTop(5f).colspan(2).center()
 
                 val isFree = cityScreen.hasFreeBuilding(construction)
+                val canChangeState = cityScreen.canChangeState || cityScreen.canSubmitAuthoritativeIntent
                 val enableSell = !isFree &&
                     !cityView.isPuppet() &&
-                    cityScreen.canChangeState &&
+                    canChangeState &&
                     (!cityView.hasSoldBuildingThisTurn() || cityView.isGodModeEnabled())
                 sellBuildingButton.isEnabled = enableSell
                 if (enableSell)
@@ -191,7 +192,7 @@ class ConstructionInfoTable(val cityScreen: CityScreen) : Table() {
 
                 if (cityView.hasSoldBuildingThisTurn() && !cityView.isGodModeEnabled()
                         || cityView.isPuppet()
-                        || !cityScreen.canChangeState)
+                        || !canChangeState)
                     sellBuildingButton.disable()
             }
         }

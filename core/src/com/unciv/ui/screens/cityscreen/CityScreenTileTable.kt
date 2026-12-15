@@ -47,7 +47,7 @@ class CityScreenTileTable(
     override fun Table.addAdditionalContent(tileView: TileView) {
         val autoLock = "Auto-Lock".toTextButton()
         autoLock.color = if (cityView.getCity().autoLockTiles) BaseScreen.skin.getColor("selection") else Color.WHITE
-        autoLock.isEnabled = cityScreen.canChangeState
+        autoLock.isEnabled = cityScreen.canChangeState || cityScreen.canSubmitAuthoritativeIntent
         autoLock.onActivation {
             cityView.toggleAutoLockTiles()
             cityScreen.updateAsync()
@@ -57,7 +57,7 @@ class CityScreenTileTable(
         val selectedTile = cityView.getTile(tileView)
         if (canClaimTile(selectedTile)) {
             val claim = "Claim tile".toTextButton()
-            claim.isEnabled = cityScreen.canChangeState
+            claim.isEnabled = cityScreen.canChangeState || cityScreen.canSubmitAuthoritativeIntent
             claim.onActivation(binding = KeyboardBinding.ClaimTile) {
                 claim.disable()
                 cityScreen.claimTile(selectedTile)
@@ -93,7 +93,8 @@ class CityScreenTileTable(
             cityScreen.askToBuyTile(tileView)
         }
         buyTileButton.addContextMenu { TileBuyMenu(buyTileButton) }
-        buyTileButton.isEnabled = cityScreen.canChangeState && cityView.viewingCiv().hasStatToBuy(Stat.Gold, goldCostOfTile)
+        buyTileButton.isEnabled = (cityScreen.canChangeState || cityScreen.canSubmitAuthoritativeIntent) &&
+            cityView.viewingCiv().hasStatToBuy(Stat.Gold, goldCostOfTile)
         add(buyTileButton).padTop(5f).row()
     }
 
@@ -104,7 +105,7 @@ class CityScreenTileTable(
             update(tileView)
             cityScreen.updateAsync()
         }
-        if (!cityScreen.canChangeState) lockButton.disable()
+        if (!cityScreen.canChangeState && !cityScreen.canSubmitAuthoritativeIntent) lockButton.disable()
         add(lockButton).padTop(5f).row()
     }
 
@@ -163,7 +164,8 @@ class CityScreenTileTable(
                     val cost = getCost(tiles)
                     val text = "Buy [${tiles.size}] tiles in ring [$ring] for [$cost][${Stat.Gold.character}]"
                     val button = getButton(text, KeyboardBinding.None) { buyRing(ring) }
-                    button.isDisabled = !cityScreen.canChangeState || cost > cityView.viewingCiv().gold
+                    button.isDisabled = (!cityScreen.canChangeState && !cityScreen.canSubmitAuthoritativeIntent) ||
+                        cost > cityView.viewingCiv().gold
                     add(button).row()
                 }
             }
@@ -199,6 +201,11 @@ class CityScreenTileTable(
 
         private fun buyRing(ring: Int) {
             val tiles = getBuyableTiles(ring)
+            if (cityScreen.canSubmitAuthoritativeIntent) {
+                if (cityView.tryBuyTiles(tiles))
+                    SoundPlayer.playRepeated(Stat.Gold.purchaseSound, tiles.size.coerceAtMost(3))
+                return
+            }
             try {
                 for (tileView in tiles) {
                     if (!cityView.tryBuyTile(tileView))

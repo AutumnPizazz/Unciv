@@ -457,7 +457,7 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
             table.addContextMenu {
                 selectQueueEntry(constructionQueueIndex) {
                     CityScreenConstructionMenu(cityScreen.stage, table, cityView, construction) {
-                        cityView.tryReassignPopulation()
+                        if (!cityView.gameView.isAuthorityClient()) cityView.tryReassignPopulation()
                         cityScreen.updateAsync()
                     }
                 }
@@ -601,7 +601,7 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
                 cityScreen.updateWithoutConstructionAndMap()
             }
             CityScreenConstructionMenu(cityScreen.stage, pickConstructionButton, cityView, construction) {
-                cityView.tryReassignPopulation()
+                if (!cityView.gameView.isAuthorityClient()) cityView.tryReassignPopulation()
                 cityScreen.updateAsync()
             }
         }
@@ -662,8 +662,15 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
 
     private fun addConstructionToQueue(construction: IConstruction) {
         if (cityView.gameView.isAuthorityClient()) {
-            if (cityScreen.canSubmitAuthoritativeIntent && cityView.tryAddToQueue(construction.name))
-                cityScreen.game.popScreen()
+            if (!cityScreen.canSubmitAuthoritativeIntent) return
+            if (construction is Building && construction.hasCreateOneImprovementUnique()) {
+                cityScreen.startPickTileForCreatesOneImprovement(construction, Stat.Gold, false)
+                return
+            }
+            if (cityView.tryAddToQueue(construction.name)) {
+                SoundPlayer.play(getConstructionSound(construction))
+                cityScreen.updateAsync()
+            }
             return
         }
         // Some evil person decided to double tap real fast - #4977
@@ -715,7 +722,7 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
             selectedQueueEntry = movePriority(constructionQueueIndex) ?: return@onActivation
             // Selection display may need to update as I can click the button of a non-selected entry.
             cityScreen.selectConstruction(name)
-            cityView.tryReassignPopulation()
+            if (!cityView.gameView.isAuthorityClient()) cityView.tryReassignPopulation()
             cityScreen.updateAsync()
             //cityScreen.updateWithoutConstructionAndMap()
             updateQueueAndButtons(cityScreen.selectedConstruction)
@@ -740,6 +747,10 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
         tab.touchable = Touchable.enabled
         tab.onClick {
             tab.touchable = Touchable.disabled
+            if (cityScreen.canSubmitAuthoritativeIntent) {
+                if (cityView.tryRemoveFromQueue(constructionQueueIndex, false)) cityScreen.updateAsync()
+                return@onClick
+            }
             Concurrency.run {
                 val success = cityView.tryRemoveFromQueue(constructionQueueIndex, false)
                 if (!success) {

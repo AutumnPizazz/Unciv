@@ -53,9 +53,9 @@ class SpecialistAllocationTable(private val cityScreen: CityScreen) : Table(Base
             val newSpecialists = cityView.getNewSpecialists()
             val assignedSpecialists = newSpecialists[specialistName]
 
-            if (cityScreen.canChangeState) add(getUnassignButton(assignedSpecialists, specialistName))
+            if (cityScreen.canChangeState || cityScreen.canSubmitAuthoritativeIntent) add(getUnassignButton(assignedSpecialists, specialistName))
             add(getAllocationTable(assignedSpecialists, maxSpecialists, specialistName)).pad(10f)
-            if (cityScreen.canChangeState) add(getAssignButton(assignedSpecialists, maxSpecialists, specialistName))
+            if (cityScreen.canChangeState || cityScreen.canSubmitAuthoritativeIntent) add(getAssignButton(assignedSpecialists, maxSpecialists, specialistName))
 
             addSeparatorVertical().pad(10f)
             add(getSpecialistStatsTable(specialistName)).row()
@@ -89,7 +89,7 @@ class SpecialistAllocationTable(private val cityScreen: CityScreen) : Table(Base
             cityView.tryAssignSpecialist(specialistName)
             cityScreen.updateAsync()
         }
-        if (cityView.getFreePopulation() == 0 || !cityScreen.canChangeState)
+        if (cityView.getFreePopulation() == 0 || (!cityScreen.canChangeState && !cityScreen.canSubmitAuthoritativeIntent))
             assignButton.clear()
         return assignButton
     }
@@ -104,7 +104,7 @@ class SpecialistAllocationTable(private val cityScreen: CityScreen) : Table(Base
         }
 
         if (assignedSpecialists <= 0 || cityView.isPuppet()) unassignButton.isVisible = false
-        if (!cityScreen.canChangeState) unassignButton.clear()
+        if (!cityScreen.canChangeState && !cityScreen.canSubmitAuthoritativeIntent) unassignButton.clear()
         return unassignButton
     }
 

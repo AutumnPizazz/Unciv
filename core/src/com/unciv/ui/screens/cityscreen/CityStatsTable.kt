@@ -130,7 +130,7 @@ class CityStatsTable(private val cityScreen: CityScreen) : Table() {
         val unassignedPopString = "{Unassigned population}: ".tr() +
                 cityView.getFreePopulation().tr() + "/" + cityView.getPopulationCount().tr()
         val unassignedPopLabel = unassignedPopString.toLabel()
-        if (cityScreen.canChangeState)
+        if (cityScreen.canChangeState || cityScreen.canSubmitAuthoritativeIntent)
             unassignedPopLabel.onClick { 
                 cityView.tryReassignPopulation()
                 cityScreen.updateAsync()

@@ -129,7 +129,8 @@ class CityScreen(
         val building: Building,
         val improvement: TileImprovement,
         val isBuying: Boolean,
-        val buyStat: Stat
+        val buyStat: Stat,
+        val buyVariable: String? = null
     )
 
     // The following fields control what the user selects
@@ -261,7 +262,7 @@ class CityScreen(
     }
 
     fun canCityBeChanged(): Boolean {
-        return canChangeState && !cityView.isPuppet()
+        return (canChangeState || canSubmitAuthoritativeIntent) && !cityView.isPuppet()
     }
 
     private fun updateTileGroups() {
@@ -330,13 +331,13 @@ class CityScreen(
                 cityView.tryAnnexCity()
                 updateAsync()
             }
-            if (!canChangeState) annexCityButton.disable()
+            if (!canChangeState && !canSubmitAuthoritativeIntent) annexCityButton.disable()
             razeCityButtonHolder.add(annexCityButton) //.colspan(cityPickerTable.columns)
         } else if (!cityView.isBeingRazed()) {
             val razeCityButton = "Raze city".toTextButton()
             razeCityButton.labelCell.pad(10f)
             razeCityButton.onClick { cityView.trySetRazing(true); updateAsync() }
-            if (!canChangeState || !cityView.canBeDestroyed() || !canAnnex) {
+            if ((!canChangeState && !canSubmitAuthoritativeIntent) || !cityView.canBeDestroyed() || !canAnnex) {
                 razeCityButton.disable()
             }
 
@@ -345,7 +346,7 @@ class CityScreen(
             val stopRazingCityButton = "Stop razing city".toTextButton()
             stopRazingCityButton.labelCell.pad(10f)
             stopRazingCityButton.onClick { cityView.trySetRazing(false); updateAsync() }
-            if (!canChangeState) stopRazingCityButton.disable()
+            if (!canChangeState && !canSubmitAuthoritativeIntent) stopRazingCityButton.disable()
             razeCityButtonHolder.add(stopRazingCityButton) //.colspan(cityPickerTable.columns)
         }
 
@@ -421,16 +422,16 @@ class CityScreen(
 
     private fun tileWorkedIconOnClick(tileGroup: CityTileGroup) {
 
-        if (!canChangeState || cityView.isPuppet()) return
+        if ((!canChangeState && !canSubmitAuthoritativeIntent) || cityView.isPuppet()) return
 
         // Cycling as: Not-worked -> Worked  -> Not-worked
         if (tileGroup.tileState == CityTileState.WORKABLE) {
             if (!tileGroup.tileView.providesYield() && cityView.getFreePopulation() > 0) {
                 cityView.tryWorkTile(tileGroup.tileView)
-                if (cityView.getCity().autoLockTiles)
+                if (!canSubmitAuthoritativeIntent && cityView.getCity().autoLockTiles)
                     cityView.tryAutoLockTile(tileGroup.tileView)
                 game.settings.addCompletedTutorialTask("Reassign worked tiles")
-            } else {
+            } else if (tileGroup.tileView.isWorked()) {
                 cityView.tryStopWorkingTile(tileGroup.tileView)
             }
             cityView.updateCityStats()
@@ -448,7 +449,7 @@ class CityScreen(
      */
     internal fun askToBuyTile(selectedTile: TileView) {
         // These checks are redundant for the onClick action, but not for the keyboard binding
-        if (!canChangeState || !cityView.canBuyTile(selectedTile)) return
+        if ((!canChangeState && !canSubmitAuthoritativeIntent) || !cityView.canBuyTile(selectedTile)) return
         val goldCostOfTile = cityView.getGoldCostOfTile(selectedTile)
         if (!cityView.viewingCiv().hasStatToBuy(Stat.Gold, goldCostOfTile)) return
 
@@ -463,6 +464,10 @@ class CityScreen(
             true,
             restoreDefault = { updateAsync() }
         ) {
+            if (canSubmitAuthoritativeIntent) {
+                if (cityView.tryBuyTile(selectedTile)) SoundPlayer.play(UncivSound.Coin)
+                return@ConfirmPopup
+            }
             Concurrency.run {
                 val success = cityView.tryBuyTile(selectedTile)
                 if (!success){
@@ -480,7 +485,7 @@ class CityScreen(
 
     /** Claims the selected tile for this city. */
         internal fun claimTile(tile: Tile) {
-            if (!canChangeState) return
+            if (!canChangeState && !canSubmitAuthoritativeIntent) return
     
             closeAllPopups()
     
@@ -496,7 +501,8 @@ class CityScreen(
             ) {
                 SoundPlayer.play(UncivSound.Chimes)
                 cityView.tryClaimTile(tile)
-                UncivGame.Current.replaceCurrentScreen { CityScreen(cityView) }
+                if (!canSubmitAuthoritativeIntent)
+                    UncivGame.Current.replaceCurrentScreen { CityScreen(cityView) }
             }.open()
         }
     
@@ -518,14 +524,20 @@ class CityScreen(
 
 
     private fun tileWorkedIconDoubleClick(tileGroup: CityTileGroup) {
-        if (!canChangeState || cityView.isPuppet() || tileGroup.tileState != CityTileState.WORKABLE) return
+        if ((!canChangeState && !canSubmitAuthoritativeIntent) || cityView.isPuppet() ||
+            tileGroup.tileState != CityTileState.WORKABLE) return
 
         // Double-click should lead to locked tiles - both for unworked AND worked tiles
 
-        if (!tileGroup.tileView.isWorked()) // If not worked, try to work it first
-            tileWorkedIconOnClick(tileGroup)
+        if (!tileGroup.tileView.isWorked()) { // If not worked, try to work it first
+            if (canSubmitAuthoritativeIntent) {
+                cityView.tryWorkTile(tileGroup.tileView, lockTile = true)
+            } else {
+                tileWorkedIconOnClick(tileGroup)
+            }
+        }
 
-        if (tileGroup.tileView.isWorked())
+        if (tileGroup.tileView.isWorked() && !tileGroup.tileView.isLocked())
             cityView.tryLockTile(tileGroup.tileView)
 
         updateAsync()
@@ -543,7 +555,11 @@ class CityScreen(
             if (cityView.constructions.canPlaceCreateOneImprovementOn(improvement, tileInfo)) {
 
                 if (pickTileData.isBuying) {
-                    BuyButtonFactory(this).askToBuyConstruction(pickTileData.building, pickTileData.buyStat, tileInfo)
+                    if (pickTileData.buyVariable != null)
+                        BuyButtonFactory(this).askToBuyVariableConstruction(
+                            pickTileData.building, pickTileData.buyVariable, tileInfo)
+                    else
+                        BuyButtonFactory(this).askToBuyConstruction(pickTileData.building, pickTileData.buyStat, tileInfo)
                 } else {
                     cityView.tryAddToQueueWithTile(pickTileData.building, tileInfo)
                 }
@@ -592,11 +608,31 @@ class CityScreen(
         updateTileGroups()
         ToastPopup("Please select a tile for this building's [${improvement.name}]", this)
     }
+    fun startPickVariableTileForCreatesOneImprovement(construction: Building, variableName: String, isBuying: Boolean) {
+        val improvement = cityView.getImprovementToCreate(construction) ?: return
+        pickTileData = PickTileForImprovementData(construction, improvement, isBuying, Stat.Gold, variableName)
+        updateTileGroups()
+        ToastPopup("Please select a tile for this building's [${improvement.name}]", this)
+    }
     fun stopPickTileForCreatesOneImprovement() {
         if (pickTileData == null) return
         pickTileData = null
         updateTileGroups()
     }
+
+    class RestoreState(
+        val cityId: String,
+        val owningCivId: String,
+        val selectedConstructionName: String?,
+        val selectedTilePosition: com.unciv.logic.map.HexCoord?
+    )
+
+    fun getRestoreState() = RestoreState(
+        cityId = cityView.getCity().id,
+        owningCivId = cityView.getCity().civ.civID,
+        selectedConstructionName = selectedConstruction?.name,
+        selectedTilePosition = selectedTile?.position()
+    )
 
     fun exit() {
         val newScreen = game.popScreen()

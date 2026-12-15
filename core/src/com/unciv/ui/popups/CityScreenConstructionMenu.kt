@@ -104,6 +104,8 @@ class CityScreenConstructionMenu(
 
     private fun addQueueTop() = cityView.tryAddToQueueConstruction(construction, addToTop = true)
 
+    @Readonly private fun isAuthority() = cityView.gameView.isAuthorityClient()
+
     @Readonly
     private fun canAddAllQueues() = allCitiesEntryValid {
         val queue = it.constructions.constructionQueue // One snapshot for all checks on this city
@@ -112,7 +114,10 @@ class CityScreenConstructionMenu(
         // A Perpetual that is already queued can still be added says canAddToQueue, but here we don't want to count that
         !(construction is PerpetualConstruction && constructionName in queue)
     }
-    private fun addAllQueues() = forAllCities { it.tryAddToQueueConstruction(construction) }
+    private fun addAllQueues() {
+        if (isAuthority()) cityView.viewingCiv().tryAddConstructionToAllCities(constructionName)
+        else forAllCities { it.tryAddToQueueConstruction(construction) }
+    }
 
     @Readonly
     private fun canAddAllQueuesTop() = construction !is PerpetualConstruction &&
@@ -121,18 +126,27 @@ class CityScreenConstructionMenu(
             (it.constructions.canAddToQueue(construction, queue) && !isConstructionImprovementCreationBuilding()) ||
             queue.indexOf(constructionName) > 0 }
 
-    private fun addAllQueuesTop() = forAllCities {
-        val index = it.constructions.constructionQueue.indexOf(constructionName)
-        if (index > 0)
-            it.tryMoveEntryToTop(index)
-        else
-            it.tryAddToQueueConstruction(construction, addToTop = true)
+    private fun addAllQueuesTop() {
+        if (isAuthority()) {
+            cityView.viewingCiv().tryAddConstructionToTopInAllCities(constructionName)
+            return
+        }
+        forAllCities {
+            val index = it.constructions.constructionQueue.indexOf(constructionName)
+            if (index > 0)
+                it.tryMoveEntryToTop(index)
+            else
+                it.tryAddToQueueConstruction(construction, addToTop = true)
+        }
     }
 
     @Readonly private fun canRemoveAllQueues() = allCitiesEntryValid {
         it.constructions.isBeingConstructedOrEnqueued(constructionName)
     }
-    private fun removeAllQueues() = forAllCities { it.tryRemoveAllByName(constructionName) }
+    private fun removeAllQueues() {
+        if (isAuthority()) cityView.viewingCiv().tryRemoveConstructionFromAllCities(constructionName)
+        else forAllCities { it.tryRemoveAllByName(constructionName) }
+    }
 
     @Readonly private fun canDisable() = constructionName !in cityView.getDisabledConstructions()
         && construction != PerpetualConstruction.Idle

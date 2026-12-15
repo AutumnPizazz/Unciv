@@ -56,12 +56,13 @@ class CityScreenCityPickerTable(private val cityScreen: CityScreen) : Table() {
 
         val currentCityLabel = cityView.name
             .toLabel(fontSize = 30, fontColor = civView.getInnerColor(), hideIcons = true)
-        if (cityScreen.canChangeState) currentCityLabel.onClick {
+        if (cityScreen.canChangeState || cityScreen.canSubmitAuthoritativeIntent) currentCityLabel.onClick {
             CityRenamePopup(
                 screen = cityScreen,
                 cityView = cityView,
                 actionOnClose = {
-                    cityScreen.game.replaceCurrentScreen{ CityScreen(cityScreen.cityView) }
+                    if (!cityScreen.canSubmitAuthoritativeIntent)
+                        cityScreen.game.replaceCurrentScreen{ CityScreen(cityScreen.cityView) }
                 }
             )
         }

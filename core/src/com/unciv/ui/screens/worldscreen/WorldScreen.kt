@@ -231,17 +231,29 @@ class WorldScreen(
                             if (outcome.playerId == viewingCiv.playerId && !outcome.accepted)
                                 authoritativeFailures.add(outcome.reason)
                         }
+                        val currentScreen = game.screen
+                        val cityRestoreState = (currentScreen as? CityScreen)
+                            ?.takeIf { !it.hasOpenPopups() }?.getRestoreState()
                         if (update.revision != gameInfo.authoritativeRevision) {
                             isPlayersTurn = false
-                            if (game.screen === this@WorldScreen && !hasOpenPopups()) {
+                            if (currentScreen === this@WorldScreen && !hasOpenPopups() || cityRestoreState != null) {
                                 replacing = true
                                 update.gameInfo.isUpToDate = true
-                                startNewScreenJob(update.gameInfo, autoPlay, authorityFailures = authoritativeFailures.toList())
+                                startNewScreenJob(update.gameInfo, autoPlay,
+                                    authorityFailures = authoritativeFailures.toList(),
+                                    cityScreenRestore = cityRestoreState)
                             }
                         }
-                        if (!replacing && game.screen === this@WorldScreen && !hasOpenPopups() && authoritativeFailures.isNotEmpty()) {
-                            ToastPopup(authoritativeFailures.joinToString("\n") { it.tr() }, this@WorldScreen, 4000)
-                            authoritativeFailures.clear()
+                        if (!replacing && authoritativeFailures.isNotEmpty()) {
+                            val targetScreen = when {
+                                currentScreen === this@WorldScreen && !hasOpenPopups() -> this@WorldScreen
+                                currentScreen is CityScreen && !currentScreen.hasOpenPopups() -> currentScreen
+                                else -> null
+                            }
+                            if (targetScreen != null) {
+                                ToastPopup(authoritativeFailures.joinToString("\n") { it.tr() }, targetScreen, 4000)
+                                authoritativeFailures.clear()
+                            }
                         }
                         shouldUpdate = true
                     }
@@ -1984,7 +1996,8 @@ private fun startNewScreenJob(
     autoPlay: AutoPlay,
     autosaveDisabled: Boolean = false,
     settlementFailures: List<SimultaneousTurnFailedOperation> = emptyList(),
-    authorityFailures: List<String> = emptyList()
+    authorityFailures: List<String> = emptyList(),
+    cityScreenRestore: CityScreen.RestoreState? = null
 ) {
     Concurrency.run {
         val newWorldScreen = try {
@@ -2008,7 +2021,26 @@ private fun startNewScreenJob(
             newWorldScreen.autoSave()
         }
 
-        if (authorityFailures.isNotEmpty()) withGLContext {
+        if (cityScreenRestore != null) withGLContext {
+            val city = gameInfo.getCivilizationOrNull(cityScreenRestore.owningCivId)?.cities
+                ?.firstOrNull { it.id == cityScreenRestore.cityId }
+            if (city == null) {
+                if (authorityFailures.isNotEmpty())
+                    ToastPopup(authorityFailures.joinToString("\n") { it.tr() }, newWorldScreen, 4000)
+            } else {
+                val cityView = newWorldScreen.selectedGameView.getCityView(city)
+                val selectedConstruction = cityScreenRestore.selectedConstructionName?.let { name ->
+                    try { cityView.constructions.getConstruction(name) } catch (_: Exception) { null }
+                }
+                val selectedTile = cityScreenRestore.selectedTilePosition?.let {
+                    newWorldScreen.selectedGameView.tileMapView.getTile(it)
+                }
+                UncivGame.Current.pushScreen({ newCityScreen ->
+                    if (authorityFailures.isNotEmpty())
+                        ToastPopup(authorityFailures.joinToString("\n") { it.tr() }, newCityScreen, 4000)
+                }) { CityScreen(cityView, selectedConstruction, selectedTile) }
+            }
+        } else if (authorityFailures.isNotEmpty()) withGLContext {
             ToastPopup(authorityFailures.joinToString("\n") { it.tr() }, newWorldScreen, 4000)
         }
 

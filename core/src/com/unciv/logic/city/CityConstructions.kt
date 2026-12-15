@@ -1374,7 +1374,7 @@ class CityConstructions : IsPartOfGameInfoSerialization {
         if (removeOnly) return
         tileForImprovement.setImprovement(improvement, city.civ)
         // If bought the worldscreen will not have been marked to update, and the new improvement won't show until later...
-        GUI.setUpdateWorldOnNextRender()
+        if (!city.civ.gameInfo.isExecutingAuthoritativeTurn) GUI.setUpdateWorldOnNextRender()
     }
 
     /** Support for [UniqueType.CreatesOneImprovement]:

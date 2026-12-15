@@ -54,7 +54,6 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
 
     /** Buy buttons for constructions purchasable with a mod-defined variable in any scope. */
     private fun getVariableBuyButtons(construction: INonPerpetualConstruction): List<TextButton> {
-        if (cityScreen.cityView.gameView.isAuthorityClient()) return emptyList()
         val cityView = cityScreen.cityView
         return cityView.getCity().getRuleset().variables.values
             .mapNotNull { getVariableBuyButton(construction, it) }
@@ -73,7 +72,7 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
             button.disable()
             buyButtonOnClick(construction, variable.name)
         }
-        button.isEnabled = cityScreen.canChangeState &&
+        button.isEnabled = (cityScreen.canChangeState || cityScreen.canSubmitAuthoritativeIntent) &&
             cityView.constructions.isConstructionPurchaseAllowed(construction, variable.name, constructionBuyCost)
         if (cityView.constructions.isConstructionPurchaseBlockedByUnit(construction)) {
             button.addTooltip("Move unit out of city first", 26f, false)
@@ -83,11 +82,28 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
     }
 
     private fun buyButtonOnClick(construction: INonPerpetualConstruction, variableName: String) {
+        if (construction is Building && construction.hasCreateOneImprovementUnique()) {
+            if (cityScreen.selectedQueueEntry < 0)
+                return cityScreen.startPickVariableTileForCreatesOneImprovement(construction, variableName, true)
+            val cityView = cityScreen.cityView
+            val improvement = cityView.getImprovementToCreate(construction) ?: return
+            val tileForImprovement = cityView.constructions.getTileForImprovement(improvement.name)
+            askToBuyVariableConstruction(construction, variableName, tileForImprovement)
+            return
+        }
+        askToBuyVariableConstruction(construction, variableName)
+    }
+
+    fun askToBuyVariableConstruction(
+        construction: INonPerpetualConstruction,
+        variableName: String,
+        tile: TileView? = null
+    ) {
         val cityView = cityScreen.cityView
         val cost = cityView.constructions.getVariableBuyCost(construction, variableName) ?: return
         if (!cityView.constructions.isConstructionPurchaseAllowed(construction, variableName, cost)) return
         cityScreen.closeAllPopups()
-        ConfirmBuyVariablePopup(construction, variableName, cost)
+        ConfirmBuyVariablePopup(construction, variableName, cost, tile)
     }
 
     private fun getBuyButton(construction: INonPerpetualConstruction?, stat: Stat = Stat.Gold): TextButton? {
@@ -201,7 +217,8 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
     private inner class ConfirmBuyVariablePopup(
         construction: INonPerpetualConstruction,
         variableName: String,
-        constructionCost: Int
+        constructionCost: Int,
+        tile: TileView?
     ) : Popup(cityScreen.stage) {
         init {
             val cityView = cityScreen.cityView
@@ -209,7 +226,7 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
             addCloseButton(Constants.cancel, KeyboardBinding.Cancel) { cityScreen.updateAsync() }
             val confirmStyle = BaseScreen.skin.get("positive", TextButton.TextButtonStyle::class.java)
             addOKButton("Purchase", KeyboardBinding.Confirm, confirmStyle) {
-                purchaseConstruction(construction, variableName)
+                purchaseConstruction(construction, variableName, tile)
             }
             equalizeLastTwoButtonWidths()
             open(true)
@@ -218,7 +235,6 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
 
     /** This tests whether the buy button should be _shown_ */
     private fun isConstructionPurchaseShown(construction: INonPerpetualConstruction, stat: Stat): Boolean {
-        if (cityScreen.cityView.gameView.isAuthorityClient() && construction is Building && construction.hasCreateOneImprovementUnique()) return false
         return cityScreen.cityView.canBePurchasedWithStat(construction, stat)
     }
 
@@ -233,8 +249,8 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
         if (cityScreen.cityView.gameView.isAuthorityClient()) {
             if (cityScreen.canSubmitAuthoritativeIntent && cityScreen.cityView.constructions.purchaseConstruction(
                     construction, cityScreen.selectedQueueEntry, stat, tile)) {
+                SoundPlayer.play(stat.purchaseSound)
                 cityScreen.closeAllPopups()
-                cityScreen.game.popScreen()
             }
             return
         }
@@ -278,6 +294,13 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
         tile: TileView? = null
     ) {
         val cityView = cityScreen.cityView
+        if (cityView.gameView.isAuthorityClient()) {
+            if (cityScreen.canSubmitAuthoritativeIntent && cityView.constructions.purchaseConstruction(
+                    construction, cityScreen.selectedQueueEntry, variableName, tile)) {
+                cityScreen.closeAllPopups()
+            }
+            return
+        }
 
         val inputProcessor = InputDisabling.disableInput()
         Concurrency.run {

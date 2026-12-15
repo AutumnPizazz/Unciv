@@ -127,17 +127,27 @@ class CivView(civ: Civilization,
         TurnIntent(civId = civ.civID, type = "policy.adopt", name = name)) == true
 
     fun tryDisableCivConstruction(name: String): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.disableConstruction", name = name))
+        if (submitted != null) return submitted
         if (gameView.isAuthorityClient()) return false
         civ.cities.forEach { it.disabledConstructions.add(name) }
         civ.disabledCityConstructions.add(name)
         return true
     }
     fun tryEnableCivConstruction(name: String): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.enableConstruction", name = name))
+        if (submitted != null) return submitted
         if (gameView.isAuthorityClient()) return false
         civ.cities.forEach { it.disabledConstructions.remove(name) }
         civ.disabledCityConstructions.remove(name)
         return true
     }
+    fun tryAddConstructionToAllCities(name: String): Boolean =
+        submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.addConstructionAll", name = name)) == true
+    fun tryAddConstructionToTopInAllCities(name: String): Boolean =
+        submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.addConstructionTopAll", name = name)) == true
+    fun tryRemoveConstructionFromAllCities(name: String): Boolean =
+        submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.removeConstructionAll", name = name)) == true
     fun trySetGoldPercentConvertedToScience(value: Float): Boolean {
         if (gameView.isAuthorityClient()) return false
         civ.tech.goldPercentConvertedToScience = value

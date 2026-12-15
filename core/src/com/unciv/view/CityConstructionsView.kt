@@ -61,15 +61,28 @@ class CityConstructionsView(private val cityConstructions: CityConstructions, ga
     // Actions
     fun purchaseConstruction(construction: INonPerpetualConstruction, queuePosition: Int, stat: Stat, tileView: TileView?): Boolean {
         if (gameView.isAuthorityClient()) {
-            if (tileView != null) return false
             val city = cityConstructions.city
-            return submitAuthorityIntent(TurnIntent(civId = city.civ.civID, cityId = city.id, type = "city.purchase",
-                name = construction.name, index = queuePosition, names = arrayListOf(stat.name))) == true
+            val position = tileView?.position()
+            return submitAuthorityIntent(TurnIntent(
+                civId = city.civ.civID, cityId = city.id, type = "city.purchase",
+                name = construction.name, index = queuePosition, names = arrayListOf(stat.name),
+                x = position?.x ?: 0, y = position?.y ?: 0, flag = position != null
+            )) == true
         }
         return cityConstructions.purchaseConstruction(construction, queuePosition, automatic = false, stat, tileView?.unwrap())
     }
-    fun purchaseConstruction(construction: INonPerpetualConstruction, queuePosition: Int, variableName: String, tileView: TileView?): Boolean =
-        !gameView.isAuthorityClient() && cityConstructions.purchaseConstruction(construction, queuePosition, automatic = false, variableName, tileView?.unwrap())
+    fun purchaseConstruction(construction: INonPerpetualConstruction, queuePosition: Int, variableName: String, tileView: TileView?): Boolean {
+        if (gameView.isAuthorityClient()) {
+            val city = cityConstructions.city
+            val position = tileView?.position()
+            return submitAuthorityIntent(TurnIntent(
+                civId = city.civ.civID, cityId = city.id, type = "city.purchaseVariable",
+                name = construction.name, index = queuePosition, names = arrayListOf(variableName),
+                x = position?.x ?: 0, y = position?.y ?: 0, flag = position != null
+            )) == true
+        }
+        return cityConstructions.purchaseConstruction(construction, queuePosition, automatic = false, variableName, tileView?.unwrap())
+    }
 }
 
 // Helpers built on top of the view API, rather than being part of it
