@@ -48,3 +48,23 @@ Wired entry points: unit rename, single-unit movement, unit/city attacks, foundi
 Unmigrated entries are disabled: promotions/upgrades/disbanding, automation, nuclear attacks, group movement, diplomacy, religion, espionage, great-person selection, event popups, city population/tile/building management, variable purchases, and construction requiring a selected tile. Disabling an entry does not complete its migration; a full audit of mod entry points is also outstanding.
 
 Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`. Covers intent submission without confirmed-state mutations, request and observation-cursor recovery, legacy-protocol isolation, production/research/policy validation, and isolated execution. Real desktop and Android interaction flows still require separate acceptance.
+
+## Stage 4 acceptance
+
+A local real Go service and two independent Kotlin sessions passed 12 ordered requests: rename then move, conflicting movement rejection, unique identities after concurrent purchases, retry after a lost receipt response, session restart, takeover after unpublished execution and lease release, continuation after invalid/exceptional requests, and rejection of late requests across turns. Four requests were explicitly rejected. Final revision and processed sequence were both 12; both journals emptied, complete checkpoints were byte-identical, and replacing a session did not return historical refusals again.
+
+Validation commands (set `PLAYTEST_OUTPUT_ROOT` to select an artifact directory):
+
+```bash
+./playtest-sim/run.sh authority
+./playtest-sim/run.sh
+./playtest-sim/run.sh real
+./gradlew :tests:test desktop:dist :android:compileDebugKotlin
+cd docs-vitepress
+npm run docs:build
+node scripts/check-docs-links.mjs .vitepress/dist
+```
+
+Legacy three-turn simulations passed with both the embedded service and real Go, as did real-Go restart-vote regressions. The full suite had 1711 tests: 1681 passed and 30 skipped; simulations requiring local-service configuration ran separately through the scripts above. Desktop JAR packaging, Android Kotlin compilation, documentation builds, and checks of 9684 internal links passed.
+
+Conclusion: the authority queue and checkpoint architecture now has a verifiable local execution loop, supporting further action migration. This does not establish readiness for ordinary players: independent desktop/Android UI flows, complete games, mobile background recovery, the production service, and large-save performance remain unverified. Unmigrated actions, automatic timeout readiness, and rollback remain unavailable. This stage deliberately releases the lease for takeover; actual lease-expiry fencing is covered by the stage 2 protocol checks.

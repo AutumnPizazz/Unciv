@@ -50,3 +50,23 @@
 尚未迁移的入口禁用：单位晋升/升级/解散、自动化、核打击、群体移动、外交、宗教、间谍、伟人选择、事件弹窗、城市人口/地块/建筑管理、自定义变量购买及需指定地块的建造。禁用入口不代表功能迁移完成；也未完成全部模组入口审计。
 
 验证：`./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`。覆盖意图提交不修改已确认状态、请求与读取游标恢复、原协议隔离、生产/科技/政策校验和隔离执行。桌面与 Android 真实操作流程仍须另行验收。
+
+## 阶段四验收
+
+本地真实 Go 服务与两个独立 Kotlin 会话通过 12 条有序请求：改名后移动、冲突拒绝、并发购兵身份唯一、接收响应丢失后重试、会话重启、未发布执行后释放租约并接管、无效/执行异常请求后继续、跨回合迟到拒绝。共明确拒绝 4 条，最终修订号与处理进度均为 12；双方日志清空、完整检查点逐字一致，重建会话不重复返回历史拒绝结果。
+
+验证命令（产物根目录通过 `PLAYTEST_OUTPUT_ROOT` 指定）：
+
+```bash
+./playtest-sim/run.sh authority
+./playtest-sim/run.sh
+./playtest-sim/run.sh real
+./gradlew :tests:test desktop:dist :android:compileDebugKotlin
+cd docs-vitepress
+npm run docs:build
+node scripts/check-docs-links.mjs .vitepress/dist
+```
+
+旧协议内置服务及真实 Go 三回合模拟、真实 Go 重开投票回归均通过。全量测试 1711 项，1681 项通过、30 项跳过；依赖本地服务配置的模拟另由上述脚本运行。桌面 JAR、Android Kotlin 编译、文档构建和 9684 条内部链接校验通过。
+
+结论：权威队列与检查点架构已形成可验证的本地闭环，可继续迁移其余操作。仍不能作为普通玩家发布依据：尚无独立桌面/Android 实际界面、完整对局、移动端后台恢复、生产服务和大存档性能验收；未迁移的操作、自动超时就绪和回档仍不可用。本阶段接管用例主动释放租约，实际租约到期隔离由阶段二协议检查覆盖。

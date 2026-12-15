@@ -3,7 +3,7 @@
 # 启动一次本地双客户端同时回合试玩模拟（A/B 两个客户端 + 一次结算）。
 #
 # 所有产物集中写入 .local/playtest-sim.*：
-#   server/          真实 server-go 的 SQLite 与日志（real 模式）
+#   server/          真实 server-go 的 SQLite 与日志（real / authority 模式）
 #   clients/clientA/ 每回合上传的操作、下载的存档与状态指纹
 #   clients/clientB/
 #   logs/report.md   可读的过程报告
@@ -11,6 +11,7 @@
 # 用法：
 #   ./playtest-sim/run.sh              # 默认：用测试内置的 HttpServer，不依赖 Go
 #   PLAYTEST_PORT=12000 ./playtest-sim/run.sh real  # 仅在有本地私有 server-go/ 副本时可用
+#   PLAYTEST_PORT=12000 ./playtest-sim/run.sh authority  # 权威意图队列双会话验收，同样需要私有副本
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,14 +19,14 @@ MODE="${1:-embedded}"
 SRV="$ROOT/server-go"
 case "$MODE" in
   embedded) ;;
-  real)
+  real|authority)
     if [[ ! -f "$SRV/go.mod" ]]; then
-      echo "[playtest] real 模式需要已获授权的本地 server-go/ 副本。公开仓库请使用 embedded 模式。" >&2
+      echo "[playtest] real/authority 模式需要已获授权的本地 server-go/ 副本。公开仓库请使用 embedded 模式。" >&2
       exit 1
     fi
     ;;
   *)
-    echo "用法：$0 [embedded|real]" >&2
+    echo "用法：$0 [embedded|real|authority]" >&2
     exit 2
     ;;
 esac
@@ -82,10 +83,17 @@ else
     exit 1
   fi
   echo "server=http://127.0.0.1:$PORT" > "$SIM/config.properties"
+  if [[ "$MODE" == "authority" ]]; then echo "authority=true" >> "$SIM/config.properties"; fi
   echo "[playtest] server is up at http://127.0.0.1:$PORT"
 fi
 
 cd "$ROOT"
+if [[ "$MODE" == "authority" ]]; then
+  ./gradlew :tests:test "-Dplaytest.sim.dir=$SIM" \
+    --tests "com.unciv.logic.multiplayer.AuthoritativeTurnPlaytestSimulation"
+  echo "[playtest] authority report: $SIM/logs/authority-report.md"
+  exit 0
+fi
 ./gradlew :tests:test \
   "-Dplaytest.sim.dir=$SIM" \
   --tests "com.unciv.logic.multiplayer.SimultaneousTurnPlaytestSimulation" \

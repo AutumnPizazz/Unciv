@@ -1,6 +1,6 @@
 # playtest-sim — 本地双客户端同时回合试玩模拟
 
-这个目录提供双客户端同时回合的可复现模拟。两个独立的 `GameInfo` 客户端（A / B）各自行动、各自上传操作，其中一个按
+这个目录提供旧同步协议与 v3 权威意图队列的可复现模拟。旧协议中，两个独立的 `GameInfo` 客户端（A / B）各自行动、各自上传操作，其中一个按
 `WorldScreen.finishSimultaneousTurn` 的流程结算，然后双方重新下载并逐字节比对状态。
 
 ## 跑一次
@@ -8,9 +8,12 @@
 ```bash
 ./playtest-sim/run.sh              # 默认使用测试内置的 HttpServer，不依赖 Go
 ./playtest-sim/run.sh real         # 仅供拥有本地私有 server-go/ 副本的维护者联调
+./playtest-sim/run.sh authority    # v3 权威意图队列：真实 Go + 两个 Kotlin 会话，同样需要私有副本
 ```
 
-Go 服务端已闭源。`real` 模式使用维护者已有的本地副本。
+Go 服务端已闭源。`real` / `authority` 模式使用维护者已有的本地副本。
+
+`authority` 使用独立待确认日志和已发布检查点，验证改名后移动、并发购兵、冲突/非法/执行异常请求拒绝、请求重试及会话重启、未发布执行接管、跨回合迟到请求和最终检查点一致。它模拟 Kotlin 会话，不覆盖桌面或 Android 的真实界面操作；阶段结论见 [权威执行验收](../docs/zh/UncivCN/Simultaneous-authority.md)。
 
 `config.properties` 由脚本生成：有 `server=` 时测试连外部服务器，留空时测试自建
 内置服务器。没有这个文件（也没有 `-Dplaytest.sim.enabled=true`）时，测试会被
@@ -19,6 +22,7 @@ JUnit `Assume` 跳过，因此不影响常规 `./gradlew :tests:test`。
 ## 测试产物
 
 每次运行会创建 `.local/playtest-sim.*` 目录，日志路径见脚本输出。
+可用 `PLAYTEST_OUTPUT_ROOT` 指定产物根目录。`authority` 的结论写入 `logs/authority-report.md`，最终检查点保存在 `clients/final.json`。
 
 | 路径 | 内容 |
 | --- | --- |
