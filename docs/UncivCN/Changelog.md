@@ -13,6 +13,8 @@ outline: [2, 2]
 - The experimental mode now supports mod unit actions.
 - The experimental mode now supports automatic timeout and rollback.
 - Simultaneous turns reduce idle checkpoint transfers.
+- Turn synchronization is no longer experimental and is enabled by default for new rooms.
+- Simultaneous turns are no longer labeled as a beta feature.
 - Fixed unit actions being recorded twice in simultaneous turns.
 - Windows releases no longer include a ZIP package, only MSI.
 - Android package extension is now lowercase .apk.

@@ -15,6 +15,9 @@ import com.unciv.logic.trade.Trade
 import com.unciv.logic.trade.TradeOffer
 import com.unciv.logic.trade.TradeOfferType
 import com.unciv.logic.trade.TradeRequest
+import com.unciv.logic.map.MapParameters
+import com.unciv.models.metadata.GameParameters
+import com.unciv.models.metadata.GameSetupInfo
 import com.unciv.models.UnitActionType
 import com.unciv.models.ruleset.unique.UniqueType
 import kotlinx.coroutines.runBlocking
@@ -440,6 +443,21 @@ class AuthoritativeTurnClientTest {
         assertEquals(2f, envoy.currentMovement)
         assertTrue(civ.policies.shouldOpenPolicyPicker)
         assertFalse(civ.espionageManager.dismissedShouldMoveSpies)
+    }
+
+    @Test
+    fun legacySavedNewGameSetupPrefersAuthoritativeRooms() {
+        val legacy = GameSetupInfo(GameParameters().apply {
+            isOnlineMultiplayer = true
+            simultaneousTurns = true
+            authoritativeTurnsVersion = 0
+        }, MapParameters())
+        assertEquals(3, GameSetupInfo(legacy).gameParameters.authoritativeTurnsVersion)
+        val sequential = GameSetupInfo(GameParameters().apply {
+            isOnlineMultiplayer = true
+            authoritativeTurnsVersion = 0
+        }, MapParameters())
+        assertEquals(0, GameSetupInfo(sequential).gameParameters.authoritativeTurnsVersion)
     }
 
 }

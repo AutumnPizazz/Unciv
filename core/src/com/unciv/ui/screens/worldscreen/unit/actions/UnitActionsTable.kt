@@ -251,7 +251,7 @@ class UnitActionsTable(val worldScreen: WorldScreen) : Table() {
             unitAction.action!!.invoke()
         } else {
             if (worldScreen.gameInfo.isSimultaneousTurnsMode() && SimultaneousTurnOperations.isUnsupportedUnitAction(actionType)) {
-                ToastPopup("Simultaneous turns (beta) does not support this action yet".tr(), worldScreen)
+                ToastPopup("Simultaneous turns does not support this action yet".tr(), worldScreen)
                 return
             }
             if (unitAction.unitAction != null) {

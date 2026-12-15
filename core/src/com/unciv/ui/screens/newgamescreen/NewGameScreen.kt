@@ -361,7 +361,7 @@ class NewGameScreen(
 
             for (player in gameSetupInfo.gameParameters.players.filter { it.playerType == PlayerType.Human }) {
                 if (!(IdChecker.checkAndReturnPlayerUuid(player.playerId)?.playerID?.isUUID() ?: false)) {
-                    return "Invalid player ID!"
+                    return "Invalid Player ID!"
                 }
             }
 
@@ -383,7 +383,7 @@ class NewGameScreen(
             val map = try {
                 MapSaver.loadMap(gameSetupInfo.mapFile!!)
             } catch (ex: Throwable) {
-                return "Could not load map"
+                return "Could not load map!"
             }
 
             val rulesetIncompatibilities = map.getRulesetIncompatibility(ruleset)

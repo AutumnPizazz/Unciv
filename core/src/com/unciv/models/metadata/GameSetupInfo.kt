@@ -14,9 +14,20 @@ class GameSetupInfo(
     var mapFile: FileHandle? = null
 
     // This constructor is used for starting a new game from a running one, cloning the setup, including map seed
-    constructor(gameInfo: GameInfo) : this(gameInfo.gameParameters.clone(), gameInfo.tileMap.mapParameters.clone())
+    constructor(gameInfo: GameInfo) : this(gameInfo.gameParameters.clone(), gameInfo.tileMap.mapParameters.clone()) {
+        upgradeLegacySimultaneousSetup()
+    }
     // Cloning constructor used for [fromSettings], reseeds map
-    constructor(setup: GameSetupInfo): this(setup.gameParameters.clone(), setup.mapParameters.clone())
+    constructor(setup: GameSetupInfo): this(setup.gameParameters.clone(), setup.mapParameters.clone()) {
+        upgradeLegacySimultaneousSetup()
+    }
+
+    /** New rooms prefer the authoritative protocol; an unchecked option remains available as fallback. */
+    fun upgradeLegacySimultaneousSetup() {
+        if (gameParameters.isOnlineMultiplayer && gameParameters.simultaneousTurns &&
+            gameParameters.authoritativeTurnsVersion == 0)
+            gameParameters.authoritativeTurnsVersion = 3
+    }
 
     companion object {
         /**

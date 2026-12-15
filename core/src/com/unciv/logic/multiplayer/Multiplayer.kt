@@ -256,7 +256,7 @@ class Multiplayer(val multiplayerServer: MultiplayerServer = MultiplayerServer()
         // operation recorded for this turn. In simultaneous mode `currentPlayer` is only the first
         // living human, so this would target an arbitrary player anyway - the per-turn timeout is the
         // supported escape hatch instead.
-        if (preview.gameParameters.simultaneousTurns) return "Simultaneous turns (beta) do not support skipping a turn"
+        if (preview.gameParameters.simultaneousTurns) return "Simultaneous turns do not support skipping a turn"
         // download to work with the latest game state
         val gameInfo: GameInfo
         try {

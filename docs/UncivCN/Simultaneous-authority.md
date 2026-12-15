@@ -41,7 +41,7 @@ Limitations: Go does not validate game rules or prevent cheating. Authoritative 
 
 `AuthoritativeTurnSession` serializes client requests and observations, persisting pending intents and the outcome cursor. Lost receipt responses retry with the original request ID; requests remain until their published outcomes arrive. Execution copies pass through save serialization to avoid mutable references shared by `GameInfo.clone()`. Execution exceptions explicitly reject the request and discard its copy, preserving the checkpoint for later requests. Network failures retry, and replacing a screen does not read historical refusals again.
 
-New simultaneous rooms can explicitly select “Experimental turn synchronization (limited actions)”; the server must advertise v3 support. The world screen applies complete published checkpoints. Confirmation and reconnection block new actions, and refusal reasons appear on the updated screen.
+New simultaneous rooms can select “Authoritative turn synchronization” (renamed as a formal option and enabled by default in stage 11); the server must advertise v3 support. The world screen applies complete published checkpoints. Confirmation and reconnection block new actions, and refusal reasons appear on the updated screen.
 
 Wired entry points: unit rename, single-unit and group movement, swapping, automated exploration and automation, unit/city attacks, nuclear attacks, air sweeps, founding, skipping units, basic unit stances and preparation actions, stopping movement/exploration/automation, promotion, upgrades (single and all), disbanding, saving default promotions, tile improvements and road connections, great-person actions and unit gifting; city production queue add/remove/reorder, construction disabling/enabling, city rename/annex/raze, building sales, tile purchase/claim, worked and locked tiles, focus/specialists/avoid growth, standard and variable purchases and tile-targeted construction; spy movement, hideout, counter-intelligence and coups; diplomacy war/peace/denunciation/friendship/demands/protection/gifts/tribute/marriage and trade propose/retract/accept/decline; free great-person selection, research queues/free technologies, policies/policy branches, gold-to-science conversion, and readiness. Published checkpoints can refresh open city, empire overview, espionage, diplomacy, and great-person selection screens.
 
@@ -130,3 +130,9 @@ Validation commands:
 ./playtest-sim/run.sh authority
 cd docs-vitepress && npm run docs:build && node scripts/check-docs-links.mjs .vitepress/dist
 ```
+
+## Stage 11 acceptance
+
+Authoritative turn synchronization is now a formal entry: new online simultaneous rooms enable “Authoritative turn synchronization” by default, and new-game setups cloned from an existing simultaneous game or the last saved setup migrate legacy protocol versions automatically; manually unchecking it still falls back to the legacy protocol. The simultaneous-turn UI drops “beta”, “experimental”, and “limited actions” wording along with matching error messages. The translation/UI audit filled a missing Chinese city-decision prompt and fixed `Invalid Player ID!` / `Could not load map!` keys that did not match the template.
+
+Validation: `./gradlew :tests:test --tests 'com.unciv.logic.TranslationTests' --tests 'com.unciv.logic.multiplayer.AuthoritativeTurnClientTest'`. Covers default new-room setup migration and translation-template consistency.

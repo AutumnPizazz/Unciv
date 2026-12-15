@@ -382,7 +382,7 @@ class WorldScreen(
 
     fun runAndRecordSimultaneousGameStateChange(type: UnitActionType, action: () -> Unit) {
         if (gameInfo.isAuthoritativeTurnsClient()) {
-            ToastPopup("Simultaneous turns (beta) does not support this action yet".tr(), this)
+            ToastPopup("Simultaneous turns does not support this action yet".tr(), this)
             return
         }
         val before = beginSimultaneousGameStateSnapshot(type)
@@ -392,7 +392,7 @@ class WorldScreen(
 
     fun runAndRecordSimultaneousGameStateChange(action: SimultaneousTurnStateAction, block: () -> Unit) {
         if (gameInfo.isAuthoritativeTurnsClient()) {
-            ToastPopup("Simultaneous turns (beta) does not support this action yet".tr(), this)
+            ToastPopup("Simultaneous turns does not support this action yet".tr(), this)
             return
         }
         val before = beginSimultaneousGameStateSnapshot(action)

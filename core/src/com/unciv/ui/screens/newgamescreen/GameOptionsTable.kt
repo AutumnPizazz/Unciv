@@ -130,14 +130,13 @@ class GameOptionsTable(
             checkboxTable.addAnyoneCanSpectateCheckbox()
             checkboxTable.addRequireSameVersionCheckbox()
             checkboxTable.addForbidReloadCheckbox(disabled = simultaneous)
-            // Hidden while the feature is experimental and unverified online (see the flag's docs).
             if (GameParameters.SIMULTANEOUS_TURNS_ENABLED) {
                 checkboxTable.addSimultaneousTurnsCheckbox()
             } else {
                 gameParameters.simultaneousTurns = false
             }
             if (simultaneous) {
-                checkboxTable.addCheckbox("Experimental turn synchronization (limited actions)", gameParameters.authoritativeTurnsVersion == 3) {
+                checkboxTable.addCheckbox("Authoritative turn synchronization", gameParameters.authoritativeTurnsVersion == 3) {
                     gameParameters.authoritativeTurnsVersion = if (it) 3 else 0
                     update()
                 }
@@ -232,9 +231,11 @@ class GameOptionsTable(
             { gameParameters.nuclearWeaponsEnabled = it }
 
     private fun Table.addSimultaneousTurnsCheckbox() =
-        addCheckbox("Simultaneous turns (beta)", gameParameters.simultaneousTurns, lockable = true)
+        addCheckbox("Simultaneous turns", gameParameters.simultaneousTurns, lockable = true)
         {
             gameParameters.simultaneousTurns = it
+            if (it && gameParameters.isOnlineMultiplayer && gameParameters.authoritativeTurnsVersion == 0)
+                gameParameters.authoritativeTurnsVersion = 3
             if (!it) gameParameters.authoritativeTurnsVersion = 0
             update()  // Re-render, so the options this one disables follow immediately
         }

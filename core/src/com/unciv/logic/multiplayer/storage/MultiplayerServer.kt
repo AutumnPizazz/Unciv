@@ -164,7 +164,7 @@ class MultiplayerServer private constructor(
         if (gameInfo.isSimultaneousTurnsMode()) {
             if (gameInfo.gameParameters.authoritativeTurnsVersion == 3 &&
                 (!checkServerStatus() || getFeatureSet().authoritativeTurnsVersion != 3))
-                throw UncivShowableException("The server does not support experimental turn synchronization")
+                throw UncivShowableException("The server does not support authoritative turn synchronization")
             check(withPreview)
             if (roomCode.isNullOrBlank()) throw MultiplayerRoomCodeException()
             if (!saveSimultaneousTurn(gameInfo, lease = null, roomCode = roomCode))
