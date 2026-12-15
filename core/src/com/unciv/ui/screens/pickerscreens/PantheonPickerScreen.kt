@@ -8,6 +8,7 @@ import com.unciv.models.ruleset.BeliefType
 import com.unciv.models.ruleset.unique.GameContext
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.translations.tr
+import com.unciv.view.GameView
 
 class PantheonPickerScreen(
     choosingCiv: Civilization
@@ -32,9 +33,20 @@ class PantheonPickerScreen(
             topTable.add(beliefButton).row()
         }
 
-        setOKAction("Choose a pantheon") {
-            GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Pantheon) {
-                chooseBeliefs(listOf(selectedPantheon!!), useFreeBeliefs = usingFreeBeliefs())
+        setOKActionWithResult("Choose a pantheon") {
+            if (choosingCiv.gameInfo.isAuthoritativeTurnsClient()) {
+                val worldScreen = GUI.getWorldScreen()
+                if (!worldScreen.canSubmitAuthoritativeIntent) return@setOKActionWithResult false
+                val view = GameView(choosingCiv.gameInfo, choosingCiv).civView
+                view.tryChoosePantheon(selectedPantheon?.name ?: return@setOKActionWithResult false)
+            } else {
+                GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Pantheon) {
+                    choosingCiv.religionManager.chooseBeliefs(
+                        listOf(selectedPantheon!!),
+                        useFreeBeliefs = choosingCiv.religionManager.usingFreeBeliefs()
+                    )
+                }
+                true
             }
         }
     }

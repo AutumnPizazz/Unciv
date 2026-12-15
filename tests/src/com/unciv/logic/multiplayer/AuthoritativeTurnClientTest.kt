@@ -370,4 +370,36 @@ class AuthoritativeTurnClientTest {
             directory.deleteDirectory()
         }
     }
+    @Test
+    fun religionAndDiplomaticVoteViewsOnlyQueueIntents() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        fixture.addCity(civ, fixture.getTile(0, 0))
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        val received = ArrayList<TurnIntent>()
+        fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
+        val view = GameView(fixture.gameInfo, civ).civView
+        assertTrue(view.tryChoosePantheon("God of the Sea"))
+        assertEquals("religion.pantheon", received.last().type)
+        assertEquals(listOf("God of the Sea"), received.last().names)
+        assertTrue(view.tryFoundReligion("Solar Faith", "Buddhism", listOf("Founder", "Follower")))
+        assertEquals("religion.found", received.last().type)
+        assertEquals("Buddhism", received.last().name)
+        assertEquals("Solar Faith", received.last().value)
+        assertEquals(listOf("Founder", "Follower"), received.last().names)
+        assertTrue(view.tryEnhanceReligion(listOf("Enhancer", "Follower")))
+        assertEquals("religion.enhance", received.last().type)
+        assertTrue(view.tryChooseFreeBeliefs(listOf("Follower")))
+        assertEquals("religion.freeBeliefs", received.last().type)
+        assertTrue(view.tryVoteForDiplomaticLeader(civ.civID))
+        assertEquals("civ.diplomaticVote", received.last().type)
+        assertTrue(view.tryVoteForDiplomaticLeader(null))
+        assertEquals("", received.last().name)
+        assertTrue(view.tryDismissDiplomaticVotingResults())
+        assertEquals("civ.dismissDiplomaticVotingResults", received.last().type)
+        assertEquals(com.unciv.logic.civilization.managers.ReligionState.None, civ.religionManager.religionState)
+        assertTrue(civ.greatPeople.freeGreatPeople == 0)
+        assertTrue(fixture.gameInfo.diplomaticVictoryVotesCast.isEmpty())
+    }
+
 }

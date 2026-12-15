@@ -909,9 +909,10 @@ class WorldScreen(
             autoPlay.stopAutoPlay()
         }
 
-        if (!hasOpenPopups() && !autoPlay.isAutoPlaying() && isPlayersTurn) {
+        if (!hasOpenPopups() && !autoPlay.isAutoPlaying() && isPlayersTurn &&
+            (!gameInfo.isAuthoritativeTurnsClient() || canSubmitAuthoritativeIntent)) {
             when {
-                !gameInfo.isAuthoritativeTurnsClient() && viewingCiv.shouldShowDiplomaticVotingResults() ->
+                viewingCiv.shouldShowDiplomaticVotingResults() ->
                     game.pushScreen { DiplomaticVoteResultScreen(gameInfo.diplomaticVictoryVotesCast, viewingCiv) }
                 !gameInfo.oneMoreTurnMode && (viewingCiv.isDefeated() || gameInfo.checkForVictory()) ->
                     game.pushScreen { VictoryScreen(this) }

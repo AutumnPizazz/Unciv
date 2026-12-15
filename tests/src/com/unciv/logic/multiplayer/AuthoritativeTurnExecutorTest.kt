@@ -9,10 +9,12 @@ import com.unciv.json.json
 import com.unciv.logic.GameInfo
 import com.unciv.logic.city.CityFocus
 import com.unciv.logic.civilization.AlertType
+import com.unciv.logic.civilization.managers.ReligionState
 import com.unciv.logic.trade.Trade
 import com.unciv.logic.trade.TradeOffer
 import com.unciv.logic.trade.TradeOfferType
 import com.unciv.models.SpyAction
+import com.unciv.models.ruleset.BeliefType
 import com.unciv.models.ruleset.Speed
 import com.unciv.models.ruleset.PerpetualConstruction
 import org.junit.Assert.assertEquals
@@ -771,6 +773,175 @@ class AuthoritativeTurnExecutorTest {
         assertTrue(war.gameInfo.getCivilization(rome.civID).isAtWarWith(
             war.gameInfo.getCivilization(egypt.civID)))
         assertFalse(rome.isAtWarWith(egypt))
+    }
+
+
+    @Test
+    fun religionActionsBeliefsAndReligionFoundingRunOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(8) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val city = fixture.addCity(civ, fixture.getTile(0, 0))
+        val enhancerCity = fixture.addCity(civ, fixture.getTile(2, 0))
+        val missionCity = fixture.addCity(civ, fixture.getTile(0, 2))
+        val heresyCity = fixture.addCity(civ, fixture.getTile(-2, 0))
+        val pantheonBelief = fixture.ruleset.beliefs.values.first { it.type == BeliefType.Pantheon }
+        val founderBelief = fixture.ruleset.beliefs.values.first { it.type == BeliefType.Founder }
+        val followers = fixture.ruleset.beliefs.values.filter { it.type == BeliefType.Follower }.sortedBy { it.name }
+        val followerBelief = followers[0]
+        val secondFollowerBelief = followers[1]
+        val enhancerBelief = fixture.ruleset.beliefs.values.first { it.type == BeliefType.Enhancer }
+        val foreignCiv = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        val foreignReligion = fixture.addReligion(foreignCiv)
+        val prophet = fixture.addUnit("Great Prophet", civ, fixture.getTile(0, 0))
+        val enhancerProphet = fixture.addUnit("Great Prophet", civ, fixture.getTile(2, 0))
+        val missionary = fixture.addUnit("Missionary", civ, fixture.getTile(0, 2))
+        val inquisitor = fixture.addUnit("Inquisitor", civ, fixture.getTile(-2, 0))
+        assertTrue(enhancerCity.id != city.id)
+        missionCity.religion.addPressure(foreignReligion.name, 200, false)
+        heresyCity.religion.addPressure(foreignReligion.name, 200, false)
+        civ.religionManager.storedFaith = civ.religionManager.faithForPantheon() + 100
+
+        val pantheon = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "religion.pantheon", names = arrayListOf(pantheonBelief.name)
+        ))
+        assertTrue(pantheon.reason, pantheon.accepted)
+        val pantheonCiv = pantheon.gameInfo.getCivilization(civ.civID)
+        assertEquals(ReligionState.Pantheon, pantheonCiv.religionManager.religionState)
+        assertTrue(pantheonCiv.religionManager.religion!!.hasBelief(pantheonBelief.name))
+        assertEquals(ReligionState.None, civ.religionManager.religionState)
+        assertFalse(AuthoritativeTurnExecutor.execute(pantheon.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "religion.pantheon", names = arrayListOf(followerBelief.name)
+        )).accepted)
+
+        val prophetUsed = AuthoritativeTurnExecutor.execute(pantheon.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = prophet.id, name = "FoundReligion"
+        ))
+        assertTrue(prophetUsed.reason, prophetUsed.accepted)
+        assertEquals(ReligionState.FoundingReligion,
+            prophetUsed.gameInfo.getCivilization(civ.civID).religionManager.religionState)
+        assertNull(prophetUsed.gameInfo.getCivilization(civ.civID).units.getUnitById(prophet.id))
+        assertFalse(prophet.isDestroyed)
+
+        val rejectedFounding = AuthoritativeTurnExecutor.execute(prophetUsed.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "religion.found", name = "Buddhism", value = "Solar Faith",
+            names = arrayListOf(founderBelief.name)
+        ))
+        assertFalse(rejectedFounding.accepted)
+        val icon = fixture.ruleset.religions.first { it !in prophetUsed.gameInfo.religions }
+        val founded = AuthoritativeTurnExecutor.execute(prophetUsed.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "religion.found", name = icon, value = "Solar Faith",
+            names = arrayListOf(founderBelief.name, followerBelief.name)
+        ))
+        assertTrue(founded.reason, founded.accepted)
+        val foundedCiv = founded.gameInfo.getCivilization(civ.civID)
+        assertEquals(ReligionState.Religion, foundedCiv.religionManager.religionState)
+        assertEquals("Solar Faith", foundedCiv.religionManager.religion!!.displayName)
+        assertEquals(icon, foundedCiv.religionManager.religion!!.name)
+        assertTrue(foundedCiv.religionManager.religion!!.hasBelief(followerBelief.name))
+        assertTrue(founded.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }
+            .religion.religionThisIsTheHolyCityOf == icon)
+        assertEquals(ReligionState.FoundingReligion, prophetUsed.gameInfo.getCivilization(civ.civID)
+            .religionManager.religionState)
+
+        val enhanceUsed = AuthoritativeTurnExecutor.execute(founded.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = enhancerProphet.id, name = "EnhanceReligion"
+        ))
+        assertTrue(enhanceUsed.reason, enhanceUsed.accepted)
+        assertEquals(ReligionState.EnhancingReligion,
+            enhanceUsed.gameInfo.getCivilization(civ.civID).religionManager.religionState)
+        val enhanced = AuthoritativeTurnExecutor.execute(enhanceUsed.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "religion.enhance",
+            names = arrayListOf(enhancerBelief.name, secondFollowerBelief.name)
+        ))
+        assertTrue(enhanced.reason, enhanced.accepted)
+        assertEquals(ReligionState.EnhancedReligion,
+            enhanced.gameInfo.getCivilization(civ.civID).religionManager.religionState)
+        assertTrue(enhanced.gameInfo.getCivilization(civ.civID).religionManager.religion!!
+            .hasBelief(enhancerBelief.name))
+        assertEquals(ReligionState.EnhancingReligion,
+            enhanceUsed.gameInfo.getCivilization(civ.civID).religionManager.religionState)
+
+        val missionUnit = enhanced.gameInfo.getCivilization(civ.civID).units.getCivUnits()
+            .first { it.name == "Missionary" }
+        assertTrue(missionUnit.currentTile == enhanced.gameInfo.getCivilization(civ.civID)
+            .cities.first { it.id == missionCity.id }.getCenterTile())
+        missionUnit.religion = icon
+        val spread = AuthoritativeTurnExecutor.execute(enhanced.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = missionary.id, name = "SpreadReligion"
+        ))
+        assertTrue(spread.reason, spread.accepted)
+        assertTrue(spread.gameInfo.getCivilization(civ.civID).cities.first { it.id == missionCity.id }
+            .religion.getPressures()[icon] > 0)
+        assertEquals(0, missionCity.religion.getPressures()[icon])
+
+        val foreignPressure = enhanced.gameInfo.getCivilization(civ.civID)
+            .cities.first { it.id == heresyCity.id }.religion.getPressures()[foreignReligion.name]
+        assertTrue(foreignPressure > 0)
+        val inquisitorUnit = enhanced.gameInfo.getCivilization(civ.civID).units.getCivUnits()
+            .first { it.name == "Inquisitor" }
+        inquisitorUnit.religion = icon
+        val removed = AuthoritativeTurnExecutor.execute(enhanced.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = inquisitor.id, name = "RemoveHeresy"
+        ))
+        assertTrue(removed.reason, removed.accepted)
+        assertEquals(0, removed.gameInfo.getCivilization(civ.civID).cities.first { it.id == heresyCity.id }
+            .religion.getPressures()[foreignReligion.name])
+        assertNull(removed.gameInfo.getCivilization(civ.civID).units.getUnitById(inquisitor.id))
+    }
+
+    @Test
+    fun diplomaticVotesAndResultDismissalRunOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(6) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val egypt = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        rome.playerId = "Rome"
+        egypt.playerId = "Egypt"
+        rome.diplomacy[egypt.civID] = DiplomacyManager(rome, egypt.civID).apply { diplomaticStatus = DiplomaticStatus.Peace }
+        egypt.diplomacy[rome.civID] = DiplomacyManager(egypt, rome.civID).apply { diplomaticStatus = DiplomaticStatus.Peace }
+        fixture.addCity(rome, fixture.getTile(0, 0))
+        fixture.addCity(egypt, fixture.getTile(2, 0))
+        rome.addFlag(com.unciv.logic.civilization.CivFlags.TurnsTillNextDiplomaticVote.name, 0)
+        val vote = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "civ.diplomaticVote", name = egypt.civID
+        ))
+        assertTrue(vote.reason, vote.accepted)
+        assertEquals(egypt.civID, vote.gameInfo.diplomaticVictoryVotesCast[rome.civID])
+        assertFalse(fixture.gameInfo.diplomaticVictoryVotesCast.containsKey(rome.civID))
+        val duplicate = AuthoritativeTurnExecutor.execute(vote.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "civ.diplomaticVote", name = ""
+        ))
+        assertFalse(duplicate.accepted)
+        val invalid = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "civ.diplomaticVote", name = "Missing"
+        ))
+        assertFalse(invalid.accepted)
+        assertTrue(fixture.gameInfo.civilizations.map { it.civID }.all { it != "Missing" })
+
+        val abstainFixture = TestGame().apply { makeHexagonalMap(6) }
+        val a = abstainFixture.addCiv(abstainFixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val b = abstainFixture.addCiv(abstainFixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        a.playerId = "Rome"
+        b.playerId = "Egypt"
+        a.diplomacy[b.civID] = DiplomacyManager(a, b.civID).apply { diplomaticStatus = DiplomaticStatus.Peace }
+        b.diplomacy[a.civID] = DiplomacyManager(b, a.civID).apply { diplomaticStatus = DiplomaticStatus.Peace }
+        abstainFixture.addCity(a, abstainFixture.getTile(0, 0))
+        abstainFixture.addCity(b, abstainFixture.getTile(2, 0))
+        a.addFlag(com.unciv.logic.civilization.CivFlags.TurnsTillNextDiplomaticVote.name, 0)
+        val abstained = AuthoritativeTurnExecutor.execute(abstainFixture.gameInfo, "Rome", TurnIntent(
+            civId = a.civID, type = "civ.diplomaticVote", name = ""
+        ))
+        assertTrue(abstained.accepted)
+        assertTrue(abstained.gameInfo.diplomaticVictoryVotesCast.containsKey(a.civID))
+        assertNull(abstained.gameInfo.diplomaticVictoryVotesCast[a.civID])
+
+        rome.addFlag(com.unciv.logic.civilization.CivFlags.ShowDiplomaticVotingResults.name, 0)
+        val dismissed = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "civ.dismissDiplomaticVotingResults"
+        ))
+        assertTrue(dismissed.reason, dismissed.accepted)
+        assertFalse(dismissed.gameInfo.getCivilization(rome.civID).shouldShowDiplomaticVotingResults())
+        assertTrue(rome.shouldShowDiplomaticVotingResults())
     }
 
 }

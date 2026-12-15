@@ -26,6 +26,7 @@ import com.unciv.ui.components.extensions.packIfNeeded
 import com.unciv.ui.components.extensions.surroundWithCircle
 import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.popups.AskTextPopup
+import com.unciv.view.GameView
 
 class ReligiousBeliefsPickerScreen (
     choosingCiv: Civilization,
@@ -75,17 +76,37 @@ class ReligiousBeliefsPickerScreen (
         topTable.addSeparator()
         topTable.add(middlePanes)
 
-        setOKAction(
+        setOKActionWithResult(
             if (pickIconAndName) "Choose a Religion"
             else "Enhance [${currentReligion.getReligionDisplayName()}]"
         ) {
-            val actionType = if (civInfo.religionManager.religionState == ReligionState.FoundingReligion)
-                UnitActionType.FoundReligion
-            else UnitActionType.EnhanceReligion
-            GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(actionType) {
-                if (civInfo.religionManager.religionState == ReligionState.FoundingReligion)
-                    civInfo.religionManager.foundReligion(displayName!!, religionName!!)
-                chooseBeliefs(beliefsToChoose.map { it.belief!! }, usingFreeBeliefs())
+            val religionState = choosingCiv.religionManager.religionState
+            val selectedBeliefs = beliefsToChoose.map { it.belief!!.name }
+            if (choosingCiv.gameInfo.isAuthoritativeTurnsClient()) {
+                val worldScreen = GUI.getWorldScreen()
+                if (!worldScreen.canSubmitAuthoritativeIntent) return@setOKActionWithResult false
+                val view = GameView(choosingCiv.gameInfo, choosingCiv).civView
+                when (religionState) {
+                    ReligionState.FoundingReligion ->
+                        view.tryFoundReligion(displayName!!, religionName!!, selectedBeliefs)
+                    ReligionState.EnhancingReligion ->
+                        view.tryEnhanceReligion(selectedBeliefs)
+                    else ->
+                        view.tryChooseFreeBeliefs(selectedBeliefs)
+                }
+            } else {
+                val actionType = if (religionState == ReligionState.FoundingReligion)
+                    UnitActionType.FoundReligion
+                else UnitActionType.EnhanceReligion
+                GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(actionType) {
+                    if (religionState == ReligionState.FoundingReligion)
+                        choosingCiv.religionManager.foundReligion(displayName!!, religionName!!)
+                    choosingCiv.religionManager.chooseBeliefs(
+                        beliefsToChoose.map { it.belief!! },
+                        choosingCiv.religionManager.usingFreeBeliefs()
+                    )
+                }
+                true
             }
         }
     }

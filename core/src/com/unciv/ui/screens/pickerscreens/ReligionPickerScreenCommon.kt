@@ -73,6 +73,13 @@ abstract class ReligionPickerScreenCommon(
         }
     }
 
+    protected fun setOKActionWithResult(buttonText: String, action: () -> Boolean) {
+        rightSideButton.setText(buttonText.tr())
+        rightSideButton.onClick(UncivSound.Choir) {
+            if (action()) UncivGame.Current.popScreen()
+        }
+    }
+
     protected fun getBeliefButton(
         belief: Belief? = null,
         beliefType: BeliefType? = null,

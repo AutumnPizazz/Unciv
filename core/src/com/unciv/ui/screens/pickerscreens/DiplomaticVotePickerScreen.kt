@@ -10,6 +10,7 @@ import com.unciv.models.translations.tr
 import com.unciv.ui.components.input.onClick
 import com.unciv.ui.components.input.onDoubleClick
 import com.unciv.ui.images.ImageGetter
+import com.unciv.view.GameView
 
 class DiplomaticVotePickerScreen(private val votingCiv: Civilization) : PickerScreen() {
     private var chosenCiv: String? = null
@@ -39,8 +40,15 @@ class DiplomaticVotePickerScreen(private val votingCiv: Civilization) : PickerSc
     }
 
     private fun voteAndClose() {
-        GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.WorldCongressVote) {
-            votingCiv.diplomaticVoteForCiv(chosenCiv)
+        val worldScreen = GUI.getWorldScreen()
+        if (votingCiv.gameInfo.isAuthoritativeTurnsClient()) {
+            if (!worldScreen.canSubmitAuthoritativeIntent) return
+            val view = GameView(votingCiv.gameInfo, votingCiv).civView
+            if (!view.tryVoteForDiplomaticLeader(chosenCiv)) return
+        } else {
+            worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.WorldCongressVote) {
+                votingCiv.diplomaticVoteForCiv(chosenCiv)
+            }
         }
         UncivGame.Current.popScreen()
     }

@@ -19,11 +19,14 @@ import com.unciv.logic.map.mapunit.PossibleUpgrade
 import com.unciv.logic.map.mapunit.actions.UnitActions
 import com.unciv.logic.map.mapunit.movement.UnitMovement
 import com.unciv.logic.civilization.AlertType
+import com.unciv.logic.civilization.CivFlags
+import com.unciv.logic.civilization.Civilization
 import com.unciv.logic.civilization.NotificationCategory
 import com.unciv.logic.civilization.NotificationIcon
 import com.unciv.logic.civilization.PopupAlert
 import com.unciv.logic.civilization.diplomacy.Demand
 import com.unciv.logic.civilization.diplomacy.DiplomacyFlags
+import com.unciv.logic.civilization.managers.ReligionState
 import com.unciv.logic.map.tile.RoadStatus
 import com.unciv.logic.map.tile.Tile
 import com.unciv.logic.trade.Trade
@@ -32,8 +35,11 @@ import com.unciv.logic.trade.TradeLogic
 import com.unciv.logic.trade.TradeOffer
 import com.unciv.logic.trade.TradeOfferType
 import com.unciv.logic.trade.TradeRequest
+import com.unciv.models.Counter
 import com.unciv.models.SpyAction
 import com.unciv.models.UnitActionType
+import com.unciv.models.ruleset.Belief
+import com.unciv.models.ruleset.BeliefType
 import com.unciv.models.ruleset.Building
 import com.unciv.models.ruleset.Building.BuildingType
 import com.unciv.models.ruleset.IConstruction
@@ -60,6 +66,7 @@ data class TurnIntent(
     val flag: Boolean = false,
     val names: ArrayList<String> = ArrayList(),
     val unitIds: ArrayList<Int> = ArrayList(),
+    val value: String = "",
     val trade: Trade? = null
 )
 
@@ -802,6 +809,63 @@ object AuthoritativeTurnExecutor {
                     return rejected("This policy is no longer available")
                 civ.policies.adopt(policy)
             }
+            "religion.pantheon" -> {
+                val manager = civ.religionManager
+                if ((manager.religionState != ReligionState.None && manager.religionState != ReligionState.Pantheon) ||
+                    !manager.canFoundOrExpandPantheon())
+                    return rejected("This belief is no longer available")
+                val expected = Counter<BeliefType>().apply { add(BeliefType.Pantheon, 1) }
+                val beliefs = resolveBeliefs(working, civ, intent.names, expected)
+                    ?: return rejected("This belief is no longer available")
+                manager.chooseBeliefs(beliefs, manager.usingFreeBeliefs())
+            }
+            "religion.found" -> {
+                val manager = civ.religionManager
+                if (manager.religionState != ReligionState.FoundingReligion) return rejected("This religion is no longer available")
+                val displayName = intent.value
+                val iconName = intent.name
+                if (displayName.isEmpty() || displayName.length > 100 || displayName == Constants.noReligionName ||
+                    iconName !in working.ruleset.religions || iconName in working.religions ||
+                    working.religions.values.any { it.displayName == displayName } ||
+                    working.ruleset.religions.any { it == displayName })
+                    return rejected("This religion is no longer available")
+                val beliefs = resolveBeliefs(working, civ, intent.names, manager.getBeliefsToChooseAtFounding())
+                    ?: return rejected("This belief is no longer available")
+                manager.foundReligion(displayName, iconName)
+                manager.chooseBeliefs(beliefs, manager.usingFreeBeliefs())
+            }
+            "religion.enhance" -> {
+                val manager = civ.religionManager
+                if (manager.religionState != ReligionState.EnhancingReligion) return rejected("This belief is no longer available")
+                val beliefs = resolveBeliefs(working, civ, intent.names, manager.getBeliefsToChooseAtEnhancing())
+                    ?: return rejected("This belief is no longer available")
+                manager.chooseBeliefs(beliefs, manager.usingFreeBeliefs())
+            }
+            "religion.freeBeliefs" -> {
+                val manager = civ.religionManager
+                if (!manager.hasFreeBeliefs() ||
+                    manager.religionState == ReligionState.FoundingReligion ||
+                    manager.religionState == ReligionState.EnhancingReligion)
+                    return rejected("This belief is no longer available")
+                val beliefs = resolveBeliefs(working, civ, intent.names, manager.freeBeliefsAsEnums())
+                    ?: return rejected("This belief is no longer available")
+                manager.chooseBeliefs(beliefs, manager.usingFreeBeliefs())
+            }
+            "civ.diplomaticVote" -> {
+                if (!civ.mayVoteForDiplomaticVictory()) return rejected("This vote is no longer available")
+                var chosenCivId: String? = null
+                if (intent.name.isNotEmpty()) {
+                    val target = civ.diplomacyFunctions.getKnownCivsSorted(false).firstOrNull { it.civID == intent.name }
+                        ?: return rejected("This vote is no longer available")
+                    if (!target.isMajorCiv || target === civ) return rejected("This vote is no longer available")
+                    chosenCivId = target.civID
+                }
+                civ.diplomaticVoteForCiv(chosenCivId)
+            }
+            "civ.dismissDiplomaticVotingResults" -> {
+                if (!civ.shouldShowDiplomaticVotingResults()) return rejected("This action is no longer available")
+                civ.addFlag(CivFlags.ShowDiplomaticVotingResults.name, -1)
+            }
             "turn.ready" -> {
                 working.playersFinishedThisTurn.add(civ.civID)
                 if (working.civilizations.filter { it.isHuman() && !it.isSpectator && it.isAlive() }
@@ -812,6 +876,39 @@ object AuthoritativeTurnExecutor {
         }
         working.isExecutingAuthoritativeTurn = false
         return TurnIntentExecution(working, true)
+    }
+
+    private fun resolveBeliefs(
+        working: GameInfo,
+        civ: Civilization,
+        names: List<String>,
+        expected: Counter<BeliefType>
+    ): List<Belief>? {
+        if (names.size != expected.sumValues() || names.isEmpty() || names.distinct().size != names.size)
+            return null
+        val beliefs = ArrayList<Belief>()
+        for (name in names) {
+            val belief = working.ruleset.beliefs[name] ?: return null
+            if (belief.type == BeliefType.None || belief.type == BeliefType.Any) return null
+            if (civ.religionManager.getReligionWithBelief(belief) != null) return null
+            if (belief.getMatchingUniques(UniqueType.OnlyAvailable, GameContext.IgnoreConditionals)
+                    .any { !it.conditionalsApply(civ.state) }) return null
+            if (belief.getMatchingUniques(UniqueType.Unavailable, civ.state).any()) return null
+            beliefs.add(belief)
+        }
+        val remaining = Counter<BeliefType>()
+        for ((type, count) in expected) if (count > 0) remaining[type] = count
+        for (belief in beliefs) {
+            if (remaining[belief.type] > 0) {
+                remaining.add(belief.type, -1)
+            } else if (remaining[BeliefType.Any] > 0) {
+                remaining.add(BeliefType.Any, -1)
+            } else {
+                return null
+            }
+        }
+        if (remaining.sumValues() != 0) return null
+        return beliefs
     }
 
     fun copy(source: GameInfo): GameInfo {
@@ -833,6 +930,10 @@ object AuthoritativeTurnExecutor {
         UnitActionType.HurryPolicy,
         UnitActionType.HurryWonder,
         UnitActionType.HurryBuilding,
+        UnitActionType.FoundReligion,
+        UnitActionType.EnhanceReligion,
+        UnitActionType.SpreadReligion,
+        UnitActionType.RemoveHeresy,
         UnitActionType.ConductTradeMission,
         UnitActionType.AddInCapital,
         UnitActionType.GiftUnit,

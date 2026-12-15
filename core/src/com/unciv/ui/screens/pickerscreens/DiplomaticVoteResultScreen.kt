@@ -11,6 +11,7 @@ import com.unciv.ui.components.input.KeyCharAndCode
 import com.unciv.ui.components.input.keyShortcuts
 import com.unciv.ui.components.input.onActivation
 import com.unciv.ui.images.ImageGetter
+import com.unciv.view.GameView
 
 class DiplomaticVoteResultScreen(
     private val votesCast: HashMap<String, String?>,
@@ -38,7 +39,13 @@ class DiplomaticVoteResultScreen(
         descriptionLabel.setText(winnerText.tr())
 
         rightSideButton.onActivation(UncivSound.Click) {
-            viewingCiv.addFlag(CivFlags.ShowDiplomaticVotingResults.name, -1)
+            if (gameInfo.isAuthoritativeTurnsClient()) {
+                val worldScreen = game.worldScreen
+                if (worldScreen == null || !worldScreen.canSubmitAuthoritativeIntent) return@onActivation
+                if (!GameView(gameInfo, viewingCiv).civView.tryDismissDiplomaticVotingResults()) return@onActivation
+            } else {
+                viewingCiv.addFlag(CivFlags.ShowDiplomaticVotingResults.name, -1)
+            }
             game.popScreen()
         }
         rightSideButton.keyShortcuts.add(KeyCharAndCode.BACK)

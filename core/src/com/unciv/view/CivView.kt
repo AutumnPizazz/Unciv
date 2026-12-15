@@ -127,6 +127,20 @@ class CivView(civ: Civilization,
     fun tryAdoptPolicy(name: String): Boolean = submitAuthorityIntent(
         TurnIntent(civId = civ.civID, type = "policy.adopt", name = name)) == true
 
+    fun tryChoosePantheon(name: String): Boolean =
+        submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "religion.pantheon", names = arrayListOf(name))) == true
+    fun tryFoundReligion(displayName: String, iconName: String, beliefs: List<String>): Boolean =
+        submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "religion.found", name = iconName,
+            value = displayName, names = ArrayList(beliefs))) == true
+    fun tryEnhanceReligion(beliefs: List<String>): Boolean =
+        submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "religion.enhance", names = ArrayList(beliefs))) == true
+    fun tryChooseFreeBeliefs(beliefs: List<String>): Boolean =
+        submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "religion.freeBeliefs", names = ArrayList(beliefs))) == true
+    fun tryVoteForDiplomaticLeader(civId: String?): Boolean =
+        submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.diplomaticVote", name = civId.orEmpty())) == true
+    fun tryDismissDiplomaticVotingResults(): Boolean =
+        submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.dismissDiplomaticVotingResults")) == true
+
     fun tryDisableCivConstruction(name: String): Boolean {
         val submitted = submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.disableConstruction", name = name))
         if (submitted != null) return submitted
