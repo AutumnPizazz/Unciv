@@ -383,8 +383,17 @@ class WorldMapHolder(
 
     internal fun moveUnitToTargetTile(selectedUnits: List<MapUnitView>, targetTileView: TileView) {
         if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
-            if (selectedUnits.size == 1 && worldScreen.canSubmitAuthoritativeIntent)
+            if (!worldScreen.canSubmitAuthoritativeIntent || selectedUnits.isEmpty()) return
+            if (selectedUnits.size == 1) {
                 selectedUnits.single().tryMoveToTile(targetTileView)
+            } else {
+                val target = targetTileView.position()
+                worldScreen.submitAuthoritativeIntent(TurnIntent(
+                    civId = worldScreen.viewingCiv.civID, type = "unit.groupMove",
+                    unitIds = ArrayList(selectedUnits.map { it.id }),
+                    x = target.x, y = target.y
+                ))
+            }
             return
         }
         // this can take a long time, because of the unit-to-tile calculation needed, so we put it in a different thread

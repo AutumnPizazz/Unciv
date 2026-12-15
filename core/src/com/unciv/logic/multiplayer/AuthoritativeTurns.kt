@@ -4,10 +4,12 @@ import com.unciv.Constants
 import com.unciv.json.json
 import com.unciv.logic.GameInfo
 import com.unciv.logic.automation.unit.RoadToAutomation
+import com.unciv.logic.battle.AirInterception
 import com.unciv.logic.battle.AttackableTile
 import com.unciv.logic.battle.Battle
 import com.unciv.logic.battle.CityCombatant
 import com.unciv.logic.battle.MapUnitCombatant
+import com.unciv.logic.battle.Nuke
 import com.unciv.logic.battle.TargetHelper
 import com.unciv.logic.city.City
 import com.unciv.logic.city.CityFocus
@@ -15,6 +17,7 @@ import com.unciv.logic.map.MapPathing
 import com.unciv.logic.map.mapunit.MapUnit
 import com.unciv.logic.map.mapunit.PossibleUpgrade
 import com.unciv.logic.map.mapunit.actions.UnitActions
+import com.unciv.logic.map.mapunit.movement.UnitMovement
 import com.unciv.logic.map.tile.RoadStatus
 import com.unciv.logic.map.tile.Tile
 import com.unciv.models.SpyAction
@@ -42,7 +45,8 @@ data class TurnIntent(
     val name: String = "",
     val index: Int = -1,
     val flag: Boolean = false,
-    val names: ArrayList<String> = ArrayList()
+    val names: ArrayList<String> = ArrayList(),
+    val unitIds: ArrayList<Int> = ArrayList()
 )
 
 /** Only the service supplies playerId and sequence; neither is trusted from an intent. */
@@ -127,6 +131,38 @@ object AuthoritativeTurnExecutor {
                 if (unit.currentTile != destination)
                     unit.action = "moveTo ${intent.x},${intent.y}"
                 else unit.action = null
+            }
+            "unit.groupMove" -> {
+                if (intent.unitIds.isEmpty() || intent.unitIds.distinct().size != intent.unitIds.size)
+                    return rejected("The unit cannot move there")
+                val destination = working.tileMap.getOrNull(intent.x, intent.y)
+                    ?: return rejected("The unit cannot move there")
+                val movingUnits = ArrayList<MapUnit>()
+                for (id in intent.unitIds) {
+                    val moving = civ.units.getUnitById(id)
+                    if (moving == null || moving.isDestroyed || !moving.hasMovement() ||
+                        !moving.movement.canMoveTo(destination) || !moving.movement.canReach(destination))
+                        return rejected("The unit cannot move there")
+                    movingUnits.add(moving)
+                }
+                var movedAny = false
+                for (moving in movingUnits) {
+                    if (moving.isDestroyed || !moving.hasMovement()) continue
+                    val tileToMove = try {
+                        moving.movement.getTileToMoveToThisTurn(destination)
+                    } catch (_: UnitMovement.UnreachableDestinationException) {
+                        continue
+                    }
+                    if (tileToMove != moving.currentTile &&
+                        (!moving.movement.canMoveTo(tileToMove) || !moving.movement.canReach(tileToMove)))
+                        continue
+                    moving.movement.moveToTile(tileToMove)
+                    if (moving.currentTile != destination)
+                        moving.action = "moveTo ${intent.x},${intent.y}"
+                    else moving.action = null
+                    movedAny = true
+                }
+                if (!movedAny) return rejected("The unit cannot move there")
             }
             "unit.disband" -> {
                 if (unit == null || unit.isDestroyed || !unit.hasMovement()) return rejected("The unit is no longer there")
@@ -223,6 +259,9 @@ object AuthoritativeTurnExecutor {
                     return rejected("This promotion is no longer available")
                 if (intent.names.isEmpty() || intent.names.distinct().size != intent.names.size)
                     return rejected("This promotion is no longer available")
+                val saveCity = if (intent.flag) unit.currentTile.getCity() else null
+                if (intent.flag && (saveCity == null || saveCity.civ != civ || saveCity.isPuppet))
+                    return rejected("This promotion is no longer available")
                 for (name in intent.names) {
                     val promotion = working.ruleset.unitPromotions[name] ?: return rejected("This promotion is no longer available")
                     if (unit.promotions.getAvailablePromotions().none { it.name == name })
@@ -231,6 +270,10 @@ object AuthoritativeTurnExecutor {
                         unit.promotions.XP < unit.promotions.xpForNextPromotion())
                         return rejected("This promotion is no longer available")
                     unit.promotions.addPromotion(name)
+                }
+                if (saveCity != null) {
+                    saveCity.unitShouldUseSavedPromotion[unit.baseUnit.name] = true
+                    saveCity.unitToPromotions[unit.baseUnit.name] = unit.promotions
                 }
             }
             "spy.move" -> {
@@ -472,6 +515,11 @@ object AuthoritativeTurnExecutor {
                 for (c in civ.cities) c.disabledConstructions.remove(intent.name)
                 civ.disabledCityConstructions.remove(intent.name)
             }
+            "civ.goldToScience" -> {
+                if (intent.index !in 0..100) return rejected("This setting is no longer available")
+                civ.tech.goldPercentConvertedToScience = intent.index / 100f
+                for (targetCity in civ.cities) targetCity.cityStats.update()
+            }
             "civ.addConstructionAll", "civ.addConstructionTopAll", "civ.removeConstructionAll" -> {
                 val construction = resolveConstruction(intent.name)
                 if (construction == null || construction is Building && construction.type != BuildingType.Building ||
@@ -518,6 +566,20 @@ object AuthoritativeTurnExecutor {
                     it.action != null && (intent.names.isEmpty() || it.id == intent.names.first())
                 }?.action ?: return rejected("This action is no longer available")
                 action.invoke()
+            }
+            "unit.nuke" -> {
+                val target = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This action is no longer available")
+                if (unit == null || unit.isDestroyed || !unit.canAttack() ||
+                    !Nuke.mayUseNuke(MapUnitCombatant(unit), target))
+                    return rejected("This action is no longer available")
+                Nuke.NUKE(MapUnitCombatant(unit), target)
+            }
+            "unit.airSweep" -> {
+                val target = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This action is no longer available")
+                if (unit == null || unit.isDestroyed || !unit.canAttack() ||
+                    target !in unit.getTile().getTilesInDistanceRange(IntRange(1, unit.getRange())))
+                    return rejected("This action is no longer available")
+                AirInterception.airSweep(MapUnitCombatant(unit), target)
             }
             "unit.attack", "city.attack" -> {
                 val target = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This action is no longer available")
@@ -582,6 +644,8 @@ object AuthoritativeTurnExecutor {
     val supportedUnitActions = setOf(
         UnitActionType.FoundCity,
         UnitActionType.Skip,
+        UnitActionType.Automate,
+        UnitActionType.Explore,
         UnitActionType.Sleep,
         UnitActionType.SleepUntilHealed,
         UnitActionType.Fortify,

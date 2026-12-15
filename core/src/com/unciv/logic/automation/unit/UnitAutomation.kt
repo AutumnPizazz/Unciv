@@ -51,7 +51,8 @@ object UnitAutomation {
         }
 
         val isHumanAndNotAutoplaying =
-            unitView.civ().isHuman() && GUI.getWorldScreenIfActive()?.autoPlay?.isAutoPlaying() != true
+            !unitView.civ().getCiv().gameInfo.isExecutingAuthoritativeTurn &&
+                unitView.civ().isHuman() && GUI.getWorldScreenIfActive()?.autoPlay?.isAutoPlaying() != true
         // AI promotes units via NextTurnAutomation.automateUnits
         if (isHumanAndNotAutoplaying) NextTurnAutomation.applyPromotions(unitView)
         // AI upgrades units via UseGoldAutomation in NextTurnAutomation
@@ -239,8 +240,9 @@ object UnitAutomation {
 
     internal fun tryUpgradeUnit(unitView: MapUnitView): Boolean {
         val civ = unitView.civ()
-        if (civ.isHuman() && !UncivGame.Current.settings.automatedUnitsCanUpgrade
-            && UncivGame.Current.worldScreen?.autoPlay?.isAutoPlayingAndFullAutoPlayAI() == false) return false
+        if (civ.isHuman() && (civ.getCiv().gameInfo.isExecutingAuthoritativeTurn ||
+                !UncivGame.Current.settings.automatedUnitsCanUpgrade &&
+                UncivGame.Current.worldScreen?.autoPlay?.isAutoPlayingAndFullAutoPlayAI() == false)) return false
 
         val upgrade = unitView.getPossibleUpgrades()
             .filter { it.availability == UpgradeAvailability.Available // for resource reasons, usually

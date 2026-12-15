@@ -21,6 +21,7 @@ import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.stats.Stat
 import com.unciv.models.stats.StatMap
 import yairm210.purity.annotations.Readonly
+import kotlin.math.roundToInt
 
 /** View of a [Civilization] from the perspective of [viewer] via [gameView]. */
 class CivView(civ: Civilization,
@@ -149,6 +150,10 @@ class CivView(civ: Civilization,
     fun tryRemoveConstructionFromAllCities(name: String): Boolean =
         submitAuthorityIntent(TurnIntent(civId = civ.civID, type = "civ.removeConstructionAll", name = name)) == true
     fun trySetGoldPercentConvertedToScience(value: Float): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = civ.civID, type = "civ.goldToScience", index = (value * 100).roundToInt()
+        ))
+        if (submitted != null) return submitted
         if (gameView.isAuthorityClient()) return false
         civ.tech.goldPercentConvertedToScience = value
         return true

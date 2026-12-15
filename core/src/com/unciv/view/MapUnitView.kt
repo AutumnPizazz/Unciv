@@ -244,9 +244,10 @@ class MapUnitView internal constructor(
         return true
     }
     /** Adds a promotion path chosen in the promotion picker, consuming experience as needed. */
-    fun tryAddPromotions(promotionNames: List<String>): Boolean {
+    fun tryAddPromotions(promotionNames: List<String>, saveAsDefault: Boolean = false): Boolean {
         val submitted = submitAuthorityIntent(TurnIntent(
-            civId = unit.owner, type = "unit.promote", unitId = unit.id, names = ArrayList(promotionNames)
+            civId = unit.owner, type = "unit.promote", unitId = unit.id,
+            names = ArrayList(promotionNames), flag = saveAsDefault
         ))
         if (submitted != null) return submitted
         return false
@@ -328,12 +329,20 @@ class MapUnitView internal constructor(
         if (gameView.isAuthorityClient()) Battle.DamageDealt.None else Battle.attackOrNuke(MapUnitCombatant(unit), attackableTileView.unwrap())
     @Readonly fun mayUseNuke(targetTileView: TileView): Boolean = Nuke.mayUseNuke(MapUnitCombatant(unit), targetTileView.unwrap())
     fun tryNuke(targetTileView: TileView): Boolean {
-        if (gameView.isAuthorityClient()) return false
+        val target = targetTileView.position()
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.nuke", unitId = unit.id, x = target.x, y = target.y
+        ))
+        if (submitted != null) return submitted
         Nuke.NUKE(MapUnitCombatant(unit), targetTileView.unwrap())
         return true
     }
     fun tryAirSweep(targetTileView: TileView): Boolean {
-        if (gameView.isAuthorityClient()) return false
+        val target = targetTileView.position()
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.airSweep", unitId = unit.id, x = target.x, y = target.y
+        ))
+        if (submitted != null) return submitted
         AirInterception.airSweep(MapUnitCombatant(unit), targetTileView.unwrap())
         return true
     }

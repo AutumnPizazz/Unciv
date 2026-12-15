@@ -76,7 +76,8 @@ class TurnManager(val civInfo: Civilization) {
 
         for (unit in civInfo.units.getCivUnits()) UnitTurnManager(unit).startTurn()
 
-        if (civInfo.playerType == PlayerType.Human && UncivGame.Current.settings.automatedUnitsMoveOnTurnStart) {
+        val isAuthoritative = civInfo.gameInfo.isExecutingAuthoritativeTurn
+        if (civInfo.playerType == PlayerType.Human && !isAuthoritative && UncivGame.Current.settings.automatedUnitsMoveOnTurnStart) {
             civInfo.hasMovedAutomatedUnits = true
             for (unit in civInfo.units.getCivUnits())
                 unit.doAction()
@@ -97,7 +98,7 @@ class TurnManager(val civInfo: Civilization) {
             .filter { it.promotions.canBePromoted() }
             .toList()
         // In multiplayer another player's client may be starting this turn.
-        if (!civInfo.gameInfo.gameParameters.isOnlineMultiplayer &&
+        if (!civInfo.gameInfo.gameParameters.isOnlineMultiplayer && !isAuthoritative &&
             UncivGame.Current.settings.automaticPromotions == GameSettings.AutomaticPromotions.ForAllUnits
         ) {
             val gameView = GameView(civInfo.gameInfo, civInfo)
@@ -260,7 +261,7 @@ class TurnManager(val civInfo: Civilization) {
 
 
     fun endTurn(progressBar: NextTurnProgress? = null):Unit = timeThis("TurnManager.endTurn") {
-        if (UncivGame.Current.settings.citiesAutoBombardAtEndOfTurn)
+        if (!civInfo.gameInfo.isExecutingAuthoritativeTurn && UncivGame.Current.settings.citiesAutoBombardAtEndOfTurn)
             NextTurnAutomation.automateCityBombardment(GameView(civInfo.gameInfo, civInfo).civView) // Bombard with all cities that haven't, maybe you missed one
 
         civInfo.forEachTriggeredUnique(UniqueType.TriggerUponTurnEnd, civInfo.state, ignoreCities = true) { unique ->
@@ -271,7 +272,9 @@ class TurnManager(val civInfo: Civilization) {
         val notificationsThisTurn = Civilization.NotificationsLog(civInfo.gameInfo.turns)
         notificationsThisTurn.notifications.addAll(civInfo.notifications)
 
-        while (notificationsLog.size >= UncivGame.Current.settings.notificationsLogMaxTurns) {
+        val notificationsLogMaxTurns = if (civInfo.gameInfo.isExecutingAuthoritativeTurn) 5
+            else UncivGame.Current.settings.notificationsLogMaxTurns
+        while (notificationsLog.size >= notificationsLogMaxTurns) {
             notificationsLog.removeAt(0)
         }
 

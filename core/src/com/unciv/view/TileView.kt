@@ -150,7 +150,7 @@ class TileView internal constructor(private val tile: Tile, val tileMapView: Til
      *  Otherwise uses the simple connection search, always run from the lower-indexed tile so both directions give the same road. */
     @Readonly fun getRoadPath(destination: TileView, cache: RoadPathingCache): List<TileView>? {
         val viewer = viewer ?: return null
-        if (UncivGame.Current.settings.useAStarPathfinding)
+        if (!viewer.gameInfo.isExecutingAuthoritativeTurn && UncivGame.Current.settings.useAStarPathfinding)
             return getRoadPathingMap(viewer, cache).getShortestPath(destination)
         val (start, end) = if (tile.zeroBasedIndex < destination.tile.zeroBasedIndex) tile to destination.tile else destination.tile to tile
         return MapPathing.getRoadPath(viewer, start, end)?.map { tileMapView.getTile(it) }

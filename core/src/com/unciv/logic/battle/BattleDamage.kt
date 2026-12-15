@@ -416,7 +416,7 @@ object BattleDamage {
     @Readonly
     fun getRandomness(combatant: ICombatant): Float {
         val gameInfo = combatant.getCivInfo().gameInfo
-        val allowRandomVariance = UncivGame.Current.settings
+        val allowRandomVariance = !gameInfo.isExecutingAuthoritativeTurn && UncivGame.Current.settings
             .isRandomVarianceEnabled(gameInfo.gameParameters.isOnlineMultiplayer)
         val random = if (allowRandomVariance)
             Random

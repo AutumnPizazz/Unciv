@@ -1130,7 +1130,7 @@ class Tile : IsPartOfGameInfoSerialization, TileInterface<Tile> {
         if (improvementQueue.first().countDown()) return false
         val queueEntry = improvementQueue.removeAt(0)
 
-        if (worker.civ.isCurrentPlayer())
+        if (worker.civ.isCurrentPlayer() && !worker.civ.gameInfo.isExecutingAuthoritativeTurn)
             UncivGame.Current.settings.addCompletedTutorialTask("Construct an improvement")
 
         setImprovement(queueEntry.improvement, worker.civ, worker)
@@ -1199,7 +1199,7 @@ class Tile : IsPartOfGameInfoSerialization, TileInterface<Tile> {
         if (isExplored) {
             // Disable the undo button if a new tile has been explored
             if (!exploredBy.contains(player.civID)) {
-                GUI.clearUndoCheckpoints()
+                if (!player.gameInfo.isExecutingAuthoritativeTurn) GUI.clearUndoCheckpoints()
                 exploredBy = exploredBy.withItem(player.civID)
             }
 

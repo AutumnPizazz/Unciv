@@ -581,4 +581,93 @@ class AuthoritativeTurnExecutorTest {
         assertTrue(spy.isIdle())
     }
 
+
+    @Test
+    fun groupMovementAndStrategicAttacksExecuteOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(6) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val first = fixture.addUnit("Warrior", civ, fixture.getTile(0, 0))
+        val second = fixture.addUnit("Warrior", civ, fixture.getTile(0, 1))
+        val target = fixture.getTile(2, 0)
+        val moved = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.groupMove",
+            unitIds = arrayListOf(first.id, second.id), x = target.position.x, y = target.position.y
+        ))
+        assertTrue(moved.reason, moved.accepted)
+        assertTrue(moved.gameInfo.getCivilization(civ.civID).units.getUnitById(first.id)!!.currentTile != fixture.getTile(0, 0) ||
+            moved.gameInfo.getCivilization(civ.civID).units.getUnitById(second.id)!!.currentTile != fixture.getTile(0, 1))
+        assertEquals(fixture.getTile(0, 0).position, first.currentTile.position)
+        assertEquals(fixture.getTile(0, 1).position, second.currentTile.position)
+
+        val nukeFixture = TestGame().apply { makeHexagonalMap(4) }
+        val nukeCiv = nukeFixture.addCiv(nukeFixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        nukeCiv.playerId = "player-a"
+        nukeFixture.addCity(nukeCiv, nukeFixture.getTile(0, 0))
+        val spotter = nukeFixture.addUnit("Warrior", nukeCiv, nukeFixture.getTile(0, 0))
+        spotter.updateVisibleTiles()
+        val bomb = nukeFixture.addUnit("Atomic Bomb", nukeCiv, nukeFixture.getTile(0, 0))
+        val nuked = AuthoritativeTurnExecutor.execute(nukeFixture.gameInfo, "player-a", TurnIntent(
+            civId = nukeCiv.civID, type = "unit.nuke", unitId = bomb.id, x = 1, y = 0
+        ))
+        assertTrue(nuked.reason, nuked.accepted)
+        assertNull(nuked.gameInfo.getCivilization(nukeCiv.civID).units.getUnitById(bomb.id))
+        assertFalse(bomb.isDestroyed)
+
+        val sweepFixture = TestGame().apply { makeHexagonalMap(4) }
+        val sweepCiv = sweepFixture.addCiv(sweepFixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        sweepCiv.playerId = "player-a"
+        sweepFixture.addCity(sweepCiv, sweepFixture.getTile(0, 0))
+        val bomber = sweepFixture.addUnit("Bomber", sweepCiv, sweepFixture.getTile(0, 0))
+        val sweeps = AuthoritativeTurnExecutor.execute(sweepFixture.gameInfo, "player-a", TurnIntent(
+            civId = sweepCiv.civID, type = "unit.airSweep", unitId = bomber.id, x = 1, y = 0
+        ))
+        assertTrue(sweeps.reason, sweeps.accepted)
+        assertEquals(1, sweeps.gameInfo.getCivilization(sweepCiv.civID).units.getUnitById(bomber.id)!!.attacksThisTurn)
+        assertEquals(0, bomber.attacksThisTurn)
+    }
+
+    @Test
+    fun unitAutomationGlobalSliderAndDefaultPromotionsRunOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val scout = fixture.addUnit("Scout", civ, fixture.getTile(0, 0))
+        val explored = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = scout.id, name = "Explore"
+        ))
+        assertTrue(explored.reason, explored.accepted)
+        assertFalse(scout.isExploring())
+
+        val warrior = fixture.addUnit("Warrior", civ, fixture.getTile(0, 1))
+        val automated = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = warrior.id, name = "Automate"
+        ))
+        assertTrue(automated.reason, automated.accepted)
+        assertFalse(warrior.isAutomated())
+
+        val slider = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "civ.goldToScience", index = 50
+        ))
+        assertTrue(slider.reason, slider.accepted)
+        assertEquals(0.5f, slider.gameInfo.getCivilization(civ.civID).tech.goldPercentConvertedToScience)
+        assertEquals(0.6f, civ.tech.goldPercentConvertedToScience)
+
+        val promotionFixture = TestGame().apply { makeHexagonalMap(4) }
+        val promotionCiv = promotionFixture.addCiv(promotionFixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        promotionCiv.playerId = "player-a"
+        val city = promotionFixture.addCity(promotionCiv, promotionFixture.getTile(0, 0))
+        val archer = promotionFixture.addUnit("Archer", promotionCiv, promotionFixture.getTile(0, 0))
+        archer.promotions.XP = 10
+        val promoted = AuthoritativeTurnExecutor.execute(promotionFixture.gameInfo, "player-a", TurnIntent(
+            civId = promotionCiv.civID, type = "unit.promote", unitId = archer.id,
+            names = arrayListOf("Accuracy I"), flag = true
+        ))
+        assertTrue(promoted.reason, promoted.accepted)
+        val promotedCity = promoted.gameInfo.getCivilization(promotionCiv.civID).cities.first { it.id == city.id }
+        assertEquals(true, promotedCity.unitShouldUseSavedPromotion["Archer"])
+        assertTrue(promotedCity.unitToPromotions.getValue("Archer").promotions.contains("Accuracy I"))
+        assertTrue(city.unitShouldUseSavedPromotion.isEmpty())
+    }
+
 }

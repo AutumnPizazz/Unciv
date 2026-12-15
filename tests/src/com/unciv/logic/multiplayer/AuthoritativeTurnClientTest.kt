@@ -274,6 +274,35 @@ class AuthoritativeTurnClientTest {
     }
 
     @Test
+    fun combatAutomationSliderAndDefaultPromotionIntentsOnlyQueueRequests() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val city = fixture.addCity(civ, fixture.getTile(0, 0))
+        val bomber = fixture.addUnit("Bomber", civ, fixture.getTile(0, 0))
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        val received = ArrayList<TurnIntent>()
+        fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
+        val gameView = GameView(fixture.gameInfo, civ)
+        val unitView = gameView.getMapUnitView(bomber)
+        val target = gameView.getTile(fixture.getTile(1, 0))
+        assertTrue(unitView.tryNuke(target))
+        assertEquals("unit.nuke", received.last().type)
+        assertTrue(unitView.tryAirSweep(target))
+        assertEquals("unit.airSweep", received.last().type)
+        assertTrue(unitView.tryAddPromotions(listOf("Accuracy I"), saveAsDefault = true))
+        assertEquals("unit.promote", received.last().type)
+        assertTrue(received.last().flag)
+        assertTrue(gameView.civView.trySetGoldPercentConvertedToScience(0.5f))
+        assertEquals("civ.goldToScience", received.last().type)
+        assertEquals(50, received.last().index)
+        assertEquals(0.6f, civ.tech.goldPercentConvertedToScience)
+        assertEquals(0, bomber.attacksThisTurn)
+        assertFalse(bomber.isDestroyed)
+        assertFalse(bomber.promotions.promotions.contains("Accuracy I"))
+        assertTrue(city.unitShouldUseSavedPromotion.isEmpty())
+    }
+
+    @Test
     fun publishedOutcomeCursorSurvivesReplacingTheClientSession() {
         val directory = FileHandle(File(System.getProperty("user.home"), "tmp/Unciv/authority-tests/${UUID.randomUUID()}"))
         try {

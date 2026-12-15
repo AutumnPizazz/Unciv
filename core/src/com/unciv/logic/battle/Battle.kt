@@ -751,7 +751,7 @@ object Battle {
         // Post-battle auto-promote is never valid here: attackers have attacked,
         // defenders are not on their turn. TurnManager handles auto-promote instead.
         if (!thisCombatant.isDefeated() && !unitCouldAlreadyPromote && promotions.canBePromoted()
-            && (civ.gameInfo.gameParameters.isOnlineMultiplayer ||
+            && (civ.gameInfo.gameParameters.isOnlineMultiplayer || civ.gameInfo.isExecutingAuthoritativeTurn ||
                 UncivGame.Current.settings.automaticPromotions != GameSettings.AutomaticPromotions.ForAllUnits)
         ) {
             civ.addNotification("[${thisCombatant.unit.displayName()}] can be promoted!",
@@ -821,13 +821,15 @@ object Battle {
             city.puppetCity(attackerCiv)
             //Although in Civ5 Venice is unable to re-annex their capital, that seems a bit silly. No check for May not annex cities here.
             city.annexCity()
-        } else if (attackerCiv.isHuman() && UncivGame.Current.worldScreen?.autoPlay?.isAutoPlayingAndFullAutoPlayAI() == false) {
+        } else if (attackerCiv.isHuman() && !attackerCiv.gameInfo.isExecutingAuthoritativeTurn &&
+            UncivGame.Current.worldScreen?.autoPlay?.isAutoPlayingAndFullAutoPlayAI() == false) {
             // we're not taking back a city we founded
             attackerCiv.popupAlerts.add(PopupAlert(AlertType.CityConquered, city.id))
         } else automateCityConquer(attackerCiv, city)
 
         if (attackerCiv.isCurrentPlayer())
-            UncivGame.Current.settings.addCompletedTutorialTask("Conquer a city")
+            if (!attackerCiv.gameInfo.isExecutingAuthoritativeTurn)
+                UncivGame.Current.settings.addCompletedTutorialTask("Conquer a city")
 
         for (unique in attackerCiv.getTriggeredUniques(UniqueType.TriggerUponConqueringCity, gameContext)
                 + attacker.unit.getTriggeredUniques(UniqueType.TriggerUponConqueringCity, gameContext))

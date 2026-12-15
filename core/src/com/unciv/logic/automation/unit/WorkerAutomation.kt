@@ -437,7 +437,8 @@ class WorkerAutomation(
                     && unitView.canBuildImprovement(it.value, tile)
                     && tile.canBuildImprovement(it.value, unitView)
                 // Properly exclude removing forest and jungle tiles from potentialTileImprovements.
-                    && !(UncivGame.Current.settings.stopAutomatedWorkersRemoveVegetation &&
+                    && !(!civ.getCiv().gameInfo.isExecutingAuthoritativeTurn &&
+                        UncivGame.Current.settings.stopAutomatedWorkersRemoveVegetation &&
                         tile.getAllTerrains().any { terrain -> terrain.hasUnique(UniqueType.Vegetation) } &&
                         it.value.name.startsWith(Constants.remove) &&
                         civ.isHuman()) // Make sure to only apply this to player automated workers.
@@ -455,8 +456,9 @@ class WorkerAutomation(
         val removeNullifyYields = if (lastTerrain.hasUnique(UniqueType.NullifyYields))
             potentialTileImprovements[Constants.remove + lastTerrain.name]
         else null
-        if (currentImprovement != null && civ.isHuman() && !UncivGame.Current.settings.automatedWorkersReplaceImprovements
-            && UncivGame.Current.worldScreen?.autoPlay?.isAutoPlayingAndFullAutoPlayAI() == false) {
+        if (currentImprovement != null && civ.isHuman() && !civ.getCiv().gameInfo.isExecutingAuthoritativeTurn &&
+            !UncivGame.Current.settings.automatedWorkersReplaceImprovements &&
+            UncivGame.Current.worldScreen?.autoPlay?.isAutoPlayingAndFullAutoPlayAI() == false) {
             // Removing fallout restores the tile without replacing its improvement.
             bestBuildableImprovement = removeNullifyYields
         }

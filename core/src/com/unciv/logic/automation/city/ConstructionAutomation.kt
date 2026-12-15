@@ -137,7 +137,7 @@ class ConstructionAutomation(val cityConstructions: CityConstructions) {
         val noNotification = city.isInResistance()
             || civInfo.isAI() // Optimization: addNotification filters anyway, but saves a string builder and a CityAction instantiation
             || cityConstructions.currentConstructionName() == chosenConstruction.name
-            || UncivGame.Current.screen is CityScreen
+            || (!civInfo.gameInfo.isExecutingAuthoritativeTurn && UncivGame.Current.screen is CityScreen)
         cityConstructions.setCurrentConstruction(chosenConstruction.name)
         if (noNotification) return
 

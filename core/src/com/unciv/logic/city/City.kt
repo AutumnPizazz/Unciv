@@ -119,6 +119,10 @@ class City : IsPartOfGameInfoSerialization, INamed {
 
     var manualSpecialists = false
     fun resetSpecialistsControl() {
+        if (civ.gameInfo.isExecutingAuthoritativeTurn) {
+            manualSpecialists = false // deterministic default, independent of the hosting client's settings
+            return
+        }
         // if we skip a player's turn in multiplayer, let's not apply our settings
         val isOfflineOrOurTurn = !civ.gameInfo.gameParameters.isOnlineMultiplayer
             || civ.playerId == UncivGame.Current.settings.multiplayer.getUserId()

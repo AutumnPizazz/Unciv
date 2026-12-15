@@ -416,13 +416,18 @@ class BattleTable(val worldScreen: WorldScreen) : Table() {
 
         val attackButton = "NUKE".toTextButton().apply { color = Color.RED }
 
-        if (!worldScreen.isPlayersTurn || !attackerView.canAttack() || !canNuke) {
+        if (!worldScreen.isPlayersTurn || (worldScreen.gameInfo.isAuthoritativeTurnsClient() && !worldScreen.canSubmitAuthoritativeIntent) ||
+            !attackerView.canAttack() || !canNuke) {
             attackButton.disable()
             attackButton.label.color = Color.GRAY
         } else {
             attackButton.onClick(attacker.getAttackSound()) {
-                worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Combat) {
+                if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
                     attackerView.tryNuke(targetTileView)
+                } else {
+                    worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Combat) {
+                        attackerView.tryNuke(targetTileView)
+                    }
                 }
 
                 val nukeCircle = ImageGetter.getCircle()
@@ -485,14 +490,19 @@ class BattleTable(val worldScreen: WorldScreen) : Table() {
 
         val canReach = attackerView.getTilesInAttackRange().contains(targetTileView)
 
-        if (!worldScreen.isPlayersTurn || !attackerView.canAttack() || !canReach || !canAttack) {
+        if (!worldScreen.isPlayersTurn || (worldScreen.gameInfo.isAuthoritativeTurnsClient() && !worldScreen.canSubmitAuthoritativeIntent) ||
+            !attackerView.canAttack() || !canReach || !canAttack) {
             attackButton.disable()
             attackButton.label.color = Color.GRAY
         }
         else {
             attackButton.onClick(attacker.getAttackSound()) {
-                worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Combat) {
+                if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
                     attackerView.tryAirSweep(targetTileView)
+                } else {
+                    worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Combat) {
+                        attackerView.tryAirSweep(targetTileView)
+                    }
                 }
                 worldScreen.mapHolder.removeUnitActionOverlay() // the overlay was one of attacking
                 worldScreen.shouldUpdate = true

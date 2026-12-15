@@ -69,8 +69,9 @@ class RoadBetweenCitiesAutomation(val civView: CivView, private val cachedForTur
     internal val bestRoadAvailable: RoadStatus =
         cloningSource?.bestRoadAvailable ?:
         // Player can choose not to auto-build roads & railroads.
-        if (civView.isHuman() && !UncivGame.Current.settings.autoBuildingRoads
-            && UncivGame.Current.worldScreen?.autoPlay?.isAutoPlayingAndFullAutoPlayAI() == false)
+        if (civView.isHuman() && !civView.getCiv().gameInfo.isExecutingAuthoritativeTurn &&
+            !UncivGame.Current.settings.autoBuildingRoads &&
+            UncivGame.Current.worldScreen?.autoPlay?.isAutoPlayingAndFullAutoPlayAI() == false)
             RoadStatus.None
         else civView.getBestRoadAvailable()
 
@@ -267,7 +268,7 @@ class RoadBetweenCitiesAutomation(val civView: CivView, private val cachedForTur
         val isCandidateTilePredicate: (TileView) -> Boolean = { it.isLand && it.isValidRoadPathTile() }
         val toConnectTile = cityView.getCenterTile()
         val cityTilesToSeek = HashSet(tilesOfConnectedCities)
-        if (UncivGame.Current.settings.useAStarPathfinding) {
+        if (!civView.getCiv().gameInfo.isExecutingAuthoritativeTurn && UncivGame.Current.settings.useAStarPathfinding) {
             val pathToCity =
                 cityView.getCenterTile().getRoadPathToAny(cityTilesToSeek, WorkerAutomationConst.maxBfsReachPadding, cache.roadPathingCache)
                     ?: return null

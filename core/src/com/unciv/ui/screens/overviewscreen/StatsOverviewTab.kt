@@ -185,7 +185,7 @@ class StatsOverviewTab(
             viewingPlayer.tryUpdateAllCityStats()
             update()
         }
-        slider.isDisabled = !GUI.isAllowedChangeState()
+        slider.isDisabled = !GUI.isAllowedChangeStateOrAuthority()
 
         sliderTable.add(slider).padTop(15f)
         add(sliderTable).colspan(2)

@@ -72,7 +72,7 @@ class UnitMovement(val unit: MapUnit) {
         movementCostCache: HashMap<Int, Float> = HashMap(),
         includeOtherEscortUnit: Boolean = true
     ): PathsToTilesWithinTurn = timeThis("getMovementToTilesAtPosition") {
-        if (UncivGame.Current.settings.useAStarPathfinding) {
+        if (!unit.civ.gameInfo.isExecutingAuthoritativeTurn && UncivGame.Current.settings.useAStarPathfinding) {
             if (!considerZoneOfControl) require(includeOtherEscortUnit)
             val pathingMap = if (!considerZoneOfControl) aStarPathingWithoutZoneControl
                 else if (includeOtherEscortUnit || !unit.isEscorting()) aStarPathing
@@ -154,7 +154,7 @@ class UnitMovement(val unit: MapUnit) {
     @Readonly
     fun getShortestPath(destination: Tile, avoidDamagingTerrain: Boolean = false): List<Tile> = timeThis<List<Tile>>("getShortestPath")  {
         if (unit.cache.cannotMove) return listOf()
-        if (UncivGame.Current.settings.useAStarPathfinding)
+        if (!unit.civ.gameInfo.isExecutingAuthoritativeTurn && UncivGame.Current.settings.useAStarPathfinding)
             return aStarPathing.getShortestPath(destination) ?: listOf()
 
         // First try and find a path without damaging terrain
@@ -1023,7 +1023,7 @@ class UnitMovement(val unit: MapUnit) {
         movementCostCache: HashMap<Int, Float>? = null,
         includeOtherEscortUnit: Boolean = true
     ): PathsToTilesWithinTurn {
-        if (UncivGame.Current.settings.useAStarPathfinding) {
+        if (!unit.civ.gameInfo.isExecutingAuthoritativeTurn && UncivGame.Current.settings.useAStarPathfinding) {
             if (!considerZoneOfControl) require(includeOtherEscortUnit)
             val pathingMap = if (!considerZoneOfControl) aStarPathingWithoutZoneControl
                 else if (includeOtherEscortUnit || !unit.isEscorting()) aStarPathing
@@ -1056,7 +1056,7 @@ class UnitMovement(val unit: MapUnit) {
      */
     @Readonly
     fun getRoadPath(destinationTile: Tile): List<Tile>? =
-        if (UncivGame.Current.settings.useAStarPathfinding)
+        if (!unit.civ.gameInfo.isExecutingAuthoritativeTurn && UncivGame.Current.settings.useAStarPathfinding)
             roadPathing.getShortestPath(destinationTile)?.let { listOf(unit.currentTile) + it }
         else MapPathing.getRoadPath(unit.civ, unit.getTile(), destinationTile)
 
