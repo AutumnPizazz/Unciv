@@ -94,3 +94,11 @@ Authoritative rooms support automatic timeout readiness. When reading the author
 Still unmigrated: mod unit special actions outside the allowlist remain unwired and rollback remains unavailable. Real desktop/Android UI flows, complete games, and the production service still require separate acceptance.
 
 Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`; in the service directory `go build ./...`, `go vet ./...`, `golangci-lint run ./...`, and `golangci-lint fmt --diff ./...`. A local SQLite protocol check covered generating absent-player timeout intents, idempotency across repeated reads, not timing out early, and disabled timeout.
+
+## Stage 8 acceptance
+
+Administrators can roll back authoritative rooms. Rollback removes saves and previews after the target turn, keeps the target save and preview marked as authoritative, preserves request sequence history, marks unprocessed old requests as explicit rejections (“The request was discarded by a game rollback”), increments the checkpoint revision, and revokes the lease in one transaction. Later requests continue from increasing sequences, while stale authority tokens and revisions cannot publish. Clients detect the new revision, apply the rolled-back checkpoint, and confirm rejected pending operations. Timeout-ready request IDs now include the allocated sequence so a rolled-back turn can generate timeout readiness again. Missing rejection-reason translations added by earlier authoritative stages were also filled in.
+
+Still unmigrated: mod unit special actions outside the allowlist remain unwired. Real desktop/Android UI flows, complete games, and the production service still require separate acceptance.
+
+Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`; in the service directory `go build ./...`, `go vet ./...`, `golangci-lint run ./...`, and `golangci-lint fmt --diff ./...`. A local SQLite protocol check covered deleting later turns, preserving the authority marker on the target save, rejecting pending requests, incrementing the revision, continuity of processed sequence and next sequence, and reading the rolled-back checkpoint.

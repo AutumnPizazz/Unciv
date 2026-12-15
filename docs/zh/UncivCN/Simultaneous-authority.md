@@ -96,3 +96,11 @@ node scripts/check-docs-links.mjs .vitepress/dist
 尚未迁移：白名单外的模组单位特殊动作仍未接入，回档仍不可用；桌面/Android 真实界面、完整对局与生产服务仍须另行验收。
 
 验证：`./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`；服务端目录 `go build ./...`、`go vet ./...`、`golangci-lint run ./...`、`golangci-lint fmt --diff ./...`。本地 SQLite 协议检查覆盖超时生成缺席玩家意图、重复读取不重复生成、未到期不生成与超时关闭时不生成。
+
+## 阶段八验收
+
+管理端可回档权威房间。回档在单个事务内删除目标回合之后的正式存档与预览，把目标正式存档和预览保留为权威模式；保留权威队列的请求序号历史，将未处理的旧请求标为明确拒绝（原因为「此操作因对局回档而失效」），递增检查点修订号并撤销租约。后续新请求继续使用递增序号，旧权威凭证和旧修订号无法发布；客户端读取新修订号后自动应用回档检查点并确认被拒绝的待处理操作。超时就绪请求 ID 改为按序号生成，回档后同一回合仍可再次生成超时就绪请求。补齐了权威模式此前新增的拒绝原因翻译词条。
+
+尚未迁移：白名单外的模组单位特殊动作仍未接入；桌面/Android 真实界面、完整对局与生产服务仍须另行验收。
+
+验证：`./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`；服务端目录 `go build ./...`、`go vet ./...`、`golangci-lint run ./...`、`golangci-lint fmt --diff ./...`。本地 SQLite 协议检查覆盖回档删除后续回合、目标存档保持权威版本标记、待处理请求转为拒绝结果、修订号递增、处理进度与序号连续及读取回档检查点。
