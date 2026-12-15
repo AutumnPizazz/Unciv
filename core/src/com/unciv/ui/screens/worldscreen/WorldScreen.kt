@@ -313,7 +313,7 @@ class WorldScreen(
                     delay(2000)
                     continue
                 }
-                withTimeoutOrNull(2000L) { authoritativeWake.receive() }
+                withTimeoutOrNull(1000L) { authoritativeWake.receive() }
             }
         }
     }
