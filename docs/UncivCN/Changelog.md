@@ -12,6 +12,9 @@ outline: [2, 2]
 - New game setup actions are combined into a single Game Setup popup.
 - Online advanced settings are folded by default.
 - Extension mods are collapsed by default.
+- Turn synchronization uses ordered intent streams with incremental apply.
+- Turn synchronization sends full checkpoints only at turn boundaries.
+- Legacy v3 turn-sync requests now prompt for a client update.
 
 ### Mod author-facing
 

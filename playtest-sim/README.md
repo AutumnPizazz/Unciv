@@ -1,6 +1,6 @@
 # playtest-sim — 本地双客户端同时回合试玩模拟
 
-这个目录提供旧同步协议与 v3 权威意图队列的可复现模拟。旧协议中，两个独立的 `GameInfo` 客户端（A / B）各自行动、各自上传操作，其中一个按
+这个目录提供旧同步协议与 v4 权威意图流的可复现模拟。旧协议中，两个独立的 `GameInfo` 客户端（A / B）各自行动、各自上传操作，其中一个按
 `WorldScreen.finishSimultaneousTurn` 的流程结算，然后双方重新下载并逐字节比对状态。
 
 ## 跑一次
@@ -8,16 +8,16 @@
 ```bash
 ./playtest-sim/run.sh              # 默认使用测试内置的 HttpServer，不依赖 Go
 ./playtest-sim/run.sh real         # 仅供拥有本地私有 server-go/ 副本的维护者联调
-./playtest-sim/run.sh authority    # v3 权威意图队列：真实 Go + 两个 Kotlin 会话，同样需要私有副本
+./playtest-sim/run.sh authority    # v4 权威意图流：真实 Go + 两个 Kotlin 会话，同样需要私有副本
 ./playtest-sim/run.sh fullgame     # 权威完整对局：GameStarter 小型对局到 Time 胜利，同样需要私有副本
 ./playtest-sim/run.sh ui           # 权威真实桌面窗口验收（LWJGL + 真实 Go，需要显示或 Xvfb）
-./playtest-sim/run-benchmark.sh    # 生成大存档并测量权威解析/执行/发布耗时
+./playtest-sim/run-benchmark.sh    # 生成大存档并测量解析/原位执行/回合检查点耗时
 ./playtest-sim/run-android.sh      # 构建 Android 调试包；有在线 adb 设备时安装并做启动冒烟
 ```
 
 Go 服务端已闭源。`real` / `authority` / `fullgame` / `ui` 模式使用维护者已有的本地副本。
 
-`authority` 使用独立待确认日志和已发布检查点，验证改名后移动、并发购兵、冲突/非法/执行异常请求拒绝、请求重试及会话重启、未发布执行接管、跨回合迟到请求和最终检查点一致。`fullgame` 通过真实 Go 从 `GameStarter` 新局推进到 Time 胜利；`ui` 在真实 LWJGL 窗口中点击 `AlertPopup`、地图单击移动单位和 `NextTurnButton`；`run-benchmark.sh` 输出大存档性能报告；`run-android.sh` 在无设备时至少验证 APK 构建和清单，有设备时安装启动。阶段结论见各自运行生成的报告。
+`authority` 使用有序意图流、独立待确认日志和回合边界检查点，验证改名后移动、并发购兵、冲突/非法请求拒绝、丢失响应的幂等重试与会话重启、回合边界结算、跨回合迟到请求和 v3 请求的 426 更新提醒。`fullgame` 通过真实 Go 从 `GameStarter` 新局推进到 Time 胜利；`ui` 在真实 LWJGL 窗口中点击 `AlertPopup`、地图单击移动单位和 `NextTurnButton`；`run-benchmark.sh` 输出大存档性能报告；`run-android.sh` 在无设备时至少验证 APK 构建和清单，有设备时安装启动。阶段结论见各自运行生成的报告。
 
 `config.properties` 由脚本生成：有 `server=` 时测试连外部服务器，留空时测试自建
 内置服务器。没有这个文件（也没有 `-Dplaytest.sim.enabled=true`）时，测试会被
