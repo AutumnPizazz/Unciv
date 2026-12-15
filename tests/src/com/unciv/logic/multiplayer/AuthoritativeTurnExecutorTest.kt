@@ -687,7 +687,7 @@ class AuthoritativeTurnExecutorTest {
         civ.playerId = "player-a"
         fixture.addCity(civ, fixture.getTile(0, 0))
         civ.greatPeople.freeGreatPeople = 1
-        val option = civ.greatPeople.getFreeGreatPersonOptions().first()
+        val option = civ.greatPeople.getFreeGreatPersonOptions().single { it.name == "Great Scientist" }
         val unitsBefore = civ.units.getCivUnitsSize()
         val chosen = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
             civId = civ.civID, type = "civ.chooseGreatPerson", name = option.name
