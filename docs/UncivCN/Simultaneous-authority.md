@@ -86,3 +86,11 @@ In authority mode `AlertPopup` no longer mutates confirmed state directly: butto
 Still unmigrated: mod unit special actions outside the allowlist remain unwired, automatic timeout readiness and rollback remain unavailable, and real event-popup UI flows still require separate acceptance.
 
 Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test' --tests 'com.unciv.logic.battle.BattleTest'`. Covers authority-copy city conquest popups and resolutions, friendship/demand/denunciation alerts, stale dismissal, and combat regression.
+
+## Stage 7 acceptance
+
+Authoritative rooms support automatic timeout readiness. When reading the authority queue, the service treats checkpoint-finished players and pending current-turn ready intents as ready, then measures `simultaneousTurnTimeoutMinutes` from the first non-timeout ready intent or the absent player's most recent non-ready request in the current turn; `0` waits forever. On expiry, the same transaction idempotently inserts a server-generated `turn.ready` intent for each absent player (marked `timeout: true` with that player's civilization ID). A lease-holding client executes it in order like any ready request without changing game-rule execution. Clients parse the marker field while existing ready and turn-advance handling stay unchanged. The new-game “Simultaneous turn timeout” selector is available again for authoritative rooms instead of being forced to 0.
+
+Still unmigrated: mod unit special actions outside the allowlist remain unwired and rollback remains unavailable. Real desktop/Android UI flows, complete games, and the production service still require separate acceptance.
+
+Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`; in the service directory `go build ./...`, `go vet ./...`, `golangci-lint run ./...`, and `golangci-lint fmt --diff ./...`. A local SQLite protocol check covered generating absent-player timeout intents, idempotency across repeated reads, not timing out early, and disabled timeout.

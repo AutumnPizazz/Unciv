@@ -139,14 +139,12 @@ class GameOptionsTable(
             if (simultaneous) {
                 checkboxTable.addCheckbox("Experimental turn synchronization (limited actions)", gameParameters.authoritativeTurnsVersion == 3) {
                     gameParameters.authoritativeTurnsVersion = if (it) 3 else 0
-                    if (it) gameParameters.simultaneousTurnTimeoutMinutes = 0
                     update()
                 }
-                if (gameParameters.authoritativeTurnsVersion == 0)
-                    selectBoxTable.addDurationSelectBox(
-                        "Simultaneous turn timeout:",
-                        GameParameters::simultaneousTurnTimeoutMinutes, 0, 0, 5
-                    )
+                selectBoxTable.addDurationSelectBox(
+                    "Simultaneous turn timeout:",
+                    GameParameters::simultaneousTurnTimeoutMinutes, 0, 0, 5
+                )
             }
             selectBoxTable.addDurationSelectBox("Time until skip turn:", GameParameters::minutesUntilSkipTurn, 1, 0, 0, disabled = simultaneous)
             selectBoxTable.addDurationSelectBox("Total time to play:", GameParameters::minutesUntilForceResign, 3, 0, 0, disabled = simultaneous)

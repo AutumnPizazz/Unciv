@@ -88,3 +88,11 @@ node scripts/check-docs-links.mjs .vitepress/dist
 尚未迁移：白名单外的模组单位特殊动作仍未接入，自动超时就绪与回档仍不可用；事件弹窗的真实界面流程仍需另行验收。
 
 验证：`./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test' --tests 'com.unciv.logic.battle.BattleTest'`。覆盖权力副本上的城市攻占弹窗与处置、友谊/要求/谴责弹窗、失效弹窗丢弃及战斗回归。
+
+## 阶段七验收
+
+权威房间支持自动超时就绪。服务端在读取权威队列时，按检查点中已完成玩家与当前回合待处理就绪意图确认已有玩家就绪，再以首位就绪时间或缺席玩家当前回合最近非就绪请求时间起算 `simultaneousTurnTimeoutMinutes`；`0` 保持一直等待。到期后在同一事务为缺席玩家按回合幂等补入服务端生成的 `turn.ready` 意图（标记 `timeout: true`，并带上该玩家的文明 ID），由持租约客户端按普通就绪请求顺序执行，不修改游戏规则实现。客户端解析该标记字段，就绪队列与回合推进逻辑保持原样。新建同步房间的「Simultaneous turn timeout」选项对权威房间重新开放，不再强制为 0。
+
+尚未迁移：白名单外的模组单位特殊动作仍未接入，回档仍不可用；桌面/Android 真实界面、完整对局与生产服务仍须另行验收。
+
+验证：`./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`；服务端目录 `go build ./...`、`go vet ./...`、`golangci-lint run ./...`、`golangci-lint fmt --diff ./...`。本地 SQLite 协议检查覆盖超时生成缺席玩家意图、重复读取不重复生成、未到期不生成与超时关闭时不生成。

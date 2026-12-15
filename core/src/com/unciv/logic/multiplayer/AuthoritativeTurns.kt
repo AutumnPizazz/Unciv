@@ -76,7 +76,9 @@ data class TurnIntent(
     val names: ArrayList<String> = ArrayList(),
     val unitIds: ArrayList<Int> = ArrayList(),
     val value: String = "",
-    val trade: Trade? = null
+    val trade: Trade? = null,
+    /** Server-generated timeout readiness; ignored by rule validation. */
+    val timeout: Boolean = false
 )
 
 /** Only the service supplies playerId and sequence; neither is trusted from an intent. */
