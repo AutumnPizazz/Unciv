@@ -109,56 +109,41 @@ class NewGameScreen(
         val horizontalGroup = HorizontalGroup().padBottom(5f).space(10f)
         rightSideGroup.addActorAt(0, horizontalGroup)
 
-        // Export/import the complete setup to/from the clipboard (base64), and save/load it to named slots
-        val copySetupButton = "Copy game setup to clipboard".toTextButton()
-        val pasteSetupButton = "Paste game setup from clipboard".toTextButton()
-        val saveSetupButton = "Save current setup".toTextButton()
-        val loadSetupButton = "Load saved setup".toTextButton()
-        copySetupButton.onClick(this::exportGameSetupToClipboard)
-        pasteSetupButton.onClick(this::importGameSetupFromClipboard)
-        saveSetupButton.onClick(this::saveCurrentSetup)
-        loadSetupButton.onClick(this::showLoadSetupPopup)
-        // Upstream: reset all game options to defaults, offered when a previous setup exists
-        val resetToDefaultsButton = if (UncivGame.Current.settings.lastGameSetup != null) "Reset to defaults".toTextButton() else null
-        resetToDefaultsButton?.onClick {
-            ConfirmPopup(
-                this,
-                "Are you sure you want to reset all game options to defaults?",
-                "Reset to defaults",
-            ) {
-                val gameSetupInfo = GameSetupInfo().apply {
-                    gameParameters.espionageEnabled = true
-                }
-                game.replaceCurrentScreen { NewGameScreen(gameSetupInfo) }
-            }.open(true)
-        }
-        if (isPortrait) {
-            // Narrow screens get one row per button pair - the long button texts would overflow otherwise
-            val copyPasteRow = HorizontalGroup().padBottom(5f).space(10f)
-            copyPasteRow.addActor(copySetupButton)
-            copyPasteRow.addActor(pasteSetupButton)
-            val saveLoadRow = HorizontalGroup().padBottom(5f).space(10f)
-            saveLoadRow.addActor(saveSetupButton)
-            saveLoadRow.addActor(loadSetupButton)
-            rightSideGroup.addActorAt(0, saveLoadRow)    // above "Start game!"
-            rightSideGroup.addActorAt(0, copyPasteRow)   // top row
-            if (resetToDefaultsButton != null) {
-                val resetToDefaultsRow = HorizontalGroup().padBottom(5f).space(10f)
-                resetToDefaultsRow.addActor(resetToDefaultsButton)
-                rightSideGroup.addActorAt(0, resetToDefaultsRow)
-            }
-        } else {
-            // Wide screens: copy/paste and save/load sit to the left of "Start game!"
-            horizontalGroup.addActor(copySetupButton)
-            horizontalGroup.addActor(pasteSetupButton)
-            horizontalGroup.addActor(saveSetupButton)
-            horizontalGroup.addActor(loadSetupButton)
-            if (resetToDefaultsButton != null) horizontalGroup.addActor(resetToDefaultsButton)
-        }
+        val setupButton = "Game Setup".toTextButton()
+        setupButton.onClick { showSetupPopup() }
+        horizontalGroup.addActor(setupButton)
 
         startGameButton.onClick(this::startGameAvoidANRs)
         horizontalGroup.addActor(startGameButton)
         pickerPane.rightSideButton.remove()
+    }
+
+    /** Show the consolidated setup actions: named slots, clipboard share and reset to defaults. */
+    private fun showSetupPopup() {
+        val popup = Popup(this)
+        popup.add("Game Setup".toLabel(fontSize = Constants.headingFontSize)).row()
+
+        val actionsTable = Table()
+        actionsTable.defaults().growX().pad(2f)
+
+        fun addAction(text: String, action: () -> Unit) {
+            val button = text.toTextButton()
+            button.onClick {
+                popup.close()
+                action()
+            }
+            actionsTable.add(button).growX().row()
+        }
+
+        addAction("Save current setup") { saveCurrentSetup() }
+        addAction("Load saved setup") { showLoadSetupPopup() }
+        addAction("Copy game setup to clipboard") { exportGameSetupToClipboard() }
+        addAction("Paste game setup from clipboard") { importGameSetupFromClipboard() }
+        addAction("Reset to defaults") { resetToDefaultSetup() }
+
+        popup.add(actionsTable).growX().row()
+        popup.addCloseButton()
+        popup.open()
     }
 
     /** Export the current game setup to the clipboard as base64 text. */
@@ -217,14 +202,9 @@ class NewGameScreen(
         val listTable = Table()
         listTable.defaults().pad(2f)
 
-        // Built-in default setup, always offered and never deletable - replaces the "Reset to defaults" button
-        val defaultButton = "Default setup".toTextButton()
-        defaultButton.onClick {
-            popup.close()
-            resetToDefaultSetup()
+        if (setups.isEmpty()) {
+            listTable.add("No saved game setups found!".toLabel()).row()
         }
-        listTable.add(defaultButton).growX()
-        listTable.row()
 
         for (setup in setups) {
             val nameButton = setup.nameWithoutExtension().toTextButton()
@@ -254,7 +234,7 @@ class NewGameScreen(
         popup.open()
     }
 
-    /** Apply the built-in default setup - same behavior as the old "Reset to defaults" button. */
+    /** Apply the built-in default setup after confirmation. */
     private fun resetToDefaultSetup() {
         ConfirmPopup(
             this,

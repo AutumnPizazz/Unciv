@@ -117,43 +117,18 @@ class GameOptionsTable(
         addVictoryTypeCheckboxes()
 
         val checkboxTable = Table().apply { defaults().left().pad(2.5f) }
-        val selectBoxTable = Table()
         if (UncivGame.Current.supportsOnlineMultiplayer)
             checkboxTable.addIsOnlineMultiplayerCheckbox()
-        if (gameParameters.isOnlineMultiplayer){
-            // Simultaneous turns replace or contradict several options below: the skip-turn and
-            // force-resign buttons rewrite the whole save (discarding the turn's operations), polling
-            // mode is sequential-only by definition (see GameInfo.isPollingMode), and the reload guard
-            // resumes from a local snapshot instead of the operation log. Keep them visible but
-            // disabled, so the host can see that they no longer apply.
-            val simultaneous = GameParameters.SIMULTANEOUS_TURNS_ENABLED && gameParameters.simultaneousTurns
-            checkboxTable.addAnyoneCanSpectateCheckbox()
-            checkboxTable.addRequireSameVersionCheckbox()
-            checkboxTable.addForbidReloadCheckbox(disabled = simultaneous)
+        if (gameParameters.isOnlineMultiplayer) {
             if (GameParameters.SIMULTANEOUS_TURNS_ENABLED) {
                 checkboxTable.addSimultaneousTurnsCheckbox()
             } else {
                 gameParameters.simultaneousTurns = false
             }
-            if (simultaneous) {
-                checkboxTable.addCheckbox("Authoritative turn synchronization", gameParameters.authoritativeTurnsVersion == 3) {
-                    gameParameters.authoritativeTurnsVersion = if (it) 3 else 0
-                    update()
-                }
-                selectBoxTable.addDurationSelectBox(
-                    "Simultaneous turn timeout:",
-                    GameParameters::simultaneousTurnTimeoutMinutes, 0, 0, 5
-                )
-            }
-            selectBoxTable.addDurationSelectBox("Time until skip turn:", GameParameters::minutesUntilSkipTurn, 1, 0, 0, disabled = simultaneous)
-            selectBoxTable.addDurationSelectBox("Total time to play:", GameParameters::minutesUntilForceResign, 3, 0, 0, disabled = simultaneous)
-            selectBoxTable.addDurationSelectBox("Time recovered per turn:", GameParameters::minutesRecoveredPerTurn, 3, 0, 0, disabled = simultaneous)
-            selectBoxTable.addPollingIntervalSelectBox(disabled = simultaneous)
-            selectBoxTable.addRestartVoteTurnField()
-            selectBoxTable.addDurationSelectBox("Restart vote timeout:", GameParameters::restartVoteTimeoutMinutes, 1, 0, 0)
         }
         add(checkboxTable).center().row()
-        add(selectBoxTable).center().row()
+        if (gameParameters.isOnlineMultiplayer)
+            addOnlineAdvancedSettings()
 
         val expander = ExpanderTab(
             "Advanced Settings",
@@ -259,9 +234,66 @@ class GameOptionsTable(
             addCheckbox("Require same game version to join", gameParameters.requireSameVersion)
             { gameParameters.requireSameVersion = it }
 
-    private fun Table.addForbidReloadCheckbox(disabled: Boolean = false) =
-            addCheckbox("Forbid reloading", gameParameters.forbidReload, disabled = disabled)
+    private fun Table.addForbidReloadCheckbox() =
+            addCheckbox("Forbid reloading", gameParameters.forbidReload)
             { gameParameters.forbidReload = it }
+
+    /**
+     * Fold the low-frequency online settings away from the main flow.
+     *
+     * Simultaneous turns replace several sequential-only options: the skip-turn and force-resign
+     * buttons rewrite the whole save (discarding the turn's operations), polling mode is
+     * sequential-only by definition (see GameInfo.isPollingMode), and the reload guard resumes from
+     * a local snapshot instead of the operation log. Those options are hidden in simultaneous mode
+     * and replaced with a short note.
+     */
+    private fun addOnlineAdvancedSettings() {
+        val simultaneous = GameParameters.SIMULTANEOUS_TURNS_ENABLED && gameParameters.simultaneousTurns
+        val expander = ExpanderTab(
+            "Advanced online settings",
+            icon = ImageGetter.getImage("OtherIcons/Settings").apply { setSize(20f, 20f) },
+            startsOutOpened = false,
+            persistenceID = "GameOptionsTable.OnlineAdvanced",
+            defaultPad = 0f
+        ) {
+            it.defaults().pad(5f, 0f)
+            val advancedCheckboxTable = Table().apply { defaults().left().pad(2.5f) }
+            advancedCheckboxTable.addAnyoneCanSpectateCheckbox()
+            advancedCheckboxTable.addRequireSameVersionCheckbox()
+            if (simultaneous) {
+                advancedCheckboxTable.addCheckbox("Authoritative turn synchronization", gameParameters.authoritativeTurnsVersion == 3) {
+                    gameParameters.authoritativeTurnsVersion = if (it) 3 else 0
+                    update()
+                }
+            } else {
+                advancedCheckboxTable.addForbidReloadCheckbox()
+            }
+            it.add(advancedCheckboxTable).left().row()
+
+            val selectBoxTable = Table()
+            if (simultaneous) {
+                selectBoxTable.addDurationSelectBox(
+                    "Simultaneous turn timeout:",
+                    GameParameters::simultaneousTurnTimeoutMinutes, 0, 0, 5
+                )
+            } else {
+                selectBoxTable.addDurationSelectBox("Time until skip turn:", GameParameters::minutesUntilSkipTurn, 1, 0, 0)
+                selectBoxTable.addDurationSelectBox("Total time to play:", GameParameters::minutesUntilForceResign, 3, 0, 0)
+                selectBoxTable.addDurationSelectBox("Time recovered per turn:", GameParameters::minutesRecoveredPerTurn, 3, 0, 0)
+                selectBoxTable.addPollingIntervalSelectBox()
+            }
+            selectBoxTable.addRestartVoteTurnField()
+            selectBoxTable.addDurationSelectBox("Restart vote timeout:", GameParameters::restartVoteTimeoutMinutes, 1, 0, 0)
+            it.add(selectBoxTable).center().row()
+
+            if (simultaneous) {
+                it.add("Turn timers, polling and reload protection do not apply to simultaneous turns."
+                    .toLabel(fontSize = 14).apply { wrap = true }
+                ).colspan(2).fillX().padTop(10f).row()
+            }
+        }
+        add(expander).pad(10f).row()
+    }
 
     private fun Table.addEnableEspionageCheckbox() =
         addCheckbox("Enable Espionage", gameParameters.espionageEnabled)
@@ -526,23 +558,17 @@ class GameOptionsTable(
         param: KMutableProperty1<GameParameters, Int>,
         defaultDayValue: Int,
         defaultHourValue: Int,
-        defaultMinuteValue: Int,
-        disabled: Boolean = false
+        defaultMinuteValue: Int
     ) {
         add(title.toLabel(hideIcons = true)).colspan(3).left().row()
 
         val selector = DurationSelector(gameParameters, param, defaultDayValue, defaultHourValue, defaultMinuteValue)
-        if (disabled) {
-            selector.dayBox.isDisabled = true
-            selector.hourBox.isDisabled = true
-            selector.minuteBox.isDisabled = true
-        }
 
         add(selector.dayBox)
         add(selector.hourBox)
         add(selector.minuteBox).row()
     }
-    private fun Table.addPollingIntervalSelectBox(disabled: Boolean = false) {
+    private fun Table.addPollingIntervalSelectBox() {
         add("Polling interval:".toLabel(hideIcons = true)).right()
         val currentValue = pollingIntervalOptions.entries.firstOrNull { it.value == gameParameters.pollingIntervalSeconds }
             ?: pollingIntervalOptions.entries.first()
@@ -551,7 +577,7 @@ class GameOptionsTable(
         selectBox.onChange {
             gameParameters.pollingIntervalSeconds = pollingIntervalOptions[selectBox.selected.value] ?: 0
         }
-        selectBox.isDisabled = locked || disabled
+        selectBox.isDisabled = locked
         add(selectBox).fillX().row()
     }
     private fun Table.addRestartVoteTurnField() {

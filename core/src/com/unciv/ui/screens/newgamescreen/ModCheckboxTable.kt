@@ -102,6 +102,7 @@ class ModCheckboxTable(
 
         add(ExpanderTab("Extension mods",
             icon = ImageGetter.getImage("OtherIcons/Mods").apply { setSize(20f, 20f) },
+            startsOutOpened = false,
             persistenceID = "NewGameExpansionMods", defaultPad = 0f) {
             it.defaults().pad(5f,0f)
 
