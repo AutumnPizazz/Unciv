@@ -7,14 +7,21 @@ outline: [2, 2]
 
 ## Unreleased
 
-- Added an experimental authoritative mode for simultaneous turns with limited actions.
-- The experimental mode now supports more diplomacy and great-person actions.
-- The experimental mode now supports religion, World Congress votes, and event popups.
-- The experimental mode now supports mod unit actions.
-- The experimental mode now supports automatic timeout and rollback.
+### Player-facing
+
+### Mod author-facing
+
+## 5.0.7.2 (build 1272)
+
+### Player-facing
+
+- Simultaneous turns use authoritative turn synchronization by default.
+- Turn synchronization supports unit, city, diplomacy, espionage, and great-person actions.
+- Turn synchronization supports religion, World Congress votes, and event popups.
+- Turn synchronization supports mod unit actions.
+- Turn synchronization supports automatic timeout and rollback.
 - Simultaneous turns reduce idle checkpoint transfers.
-- Turn synchronization is no longer experimental and is enabled by default for new rooms.
-- Simultaneous turns are no longer labeled as a beta feature.
+- Simultaneous turns no longer display the beta label.
 - Fixed unit actions being recorded twice in simultaneous turns.
 - Windows releases no longer include a ZIP package, only MSI.
 - Android package extension is now lowercase .apk.

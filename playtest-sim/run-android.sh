@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # 构建 Android 调试安装包，并在有已连接 adb 设备/模拟器时安装、启动并检查活动是否保持运行。
-# 真机上的联机对局交互仍需按 docs/zh/UncivCN/Simultaneous-authority.md 的人工验收步骤操作。
+# 真机上的联机对局交互仍需按人工验收步骤操作。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

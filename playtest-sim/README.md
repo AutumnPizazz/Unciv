@@ -17,7 +17,7 @@
 
 Go 服务端已闭源。`real` / `authority` / `fullgame` / `ui` 模式使用维护者已有的本地副本。
 
-`authority` 使用独立待确认日志和已发布检查点，验证改名后移动、并发购兵、冲突/非法/执行异常请求拒绝、请求重试及会话重启、未发布执行接管、跨回合迟到请求和最终检查点一致。`fullgame` 通过真实 Go 从 `GameStarter` 新局推进到 Time 胜利；`ui` 在真实 LWJGL 窗口中点击 `AlertPopup`、地图单击移动单位和 `NextTurnButton`；`run-benchmark.sh` 输出大存档性能报告；`run-android.sh` 在无设备时至少验证 APK 构建和清单，有设备时安装启动。阶段结论见 [权威执行验收](../docs/zh/UncivCN/Simultaneous-authority.md)。
+`authority` 使用独立待确认日志和已发布检查点，验证改名后移动、并发购兵、冲突/非法/执行异常请求拒绝、请求重试及会话重启、未发布执行接管、跨回合迟到请求和最终检查点一致。`fullgame` 通过真实 Go 从 `GameStarter` 新局推进到 Time 胜利；`ui` 在真实 LWJGL 窗口中点击 `AlertPopup`、地图单击移动单位和 `NextTurnButton`；`run-benchmark.sh` 输出大存档性能报告；`run-android.sh` 在无设备时至少验证 APK 构建和清单，有设备时安装启动。阶段结论见各自运行生成的报告。
 
 `config.properties` 由脚本生成：有 `server=` 时测试连外部服务器，留空时测试自建
 内置服务器。没有这个文件（也没有 `-Dplaytest.sim.enabled=true`）时，测试会被
