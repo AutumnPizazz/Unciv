@@ -36,7 +36,12 @@ class AuthoritativeTurnTransportTest {
             assertEquals(1L, server.submitTurnIntent("room", intent).sequence)
             val published = server.downloadAuthorityState("room", 0)
             assertEquals(false, published.outcomes.single().accepted)
-            assertEquals(listOf("POST /simultaneous-turn-authority/room/intents", "GET /simultaneous-turn-authority/room?after=0"), requests)
+            server.downloadAuthorityState("room", 0, knownRevision = 1)
+            assertEquals(listOf(
+                "POST /simultaneous-turn-authority/room/intents",
+                "GET /simultaneous-turn-authority/room?after=0&revision=-1",
+                "GET /simultaneous-turn-authority/room?after=0&revision=1"
+            ), requests)
         } finally {
             http.stop(0)
         }

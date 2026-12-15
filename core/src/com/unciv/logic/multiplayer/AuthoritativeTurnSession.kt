@@ -24,6 +24,8 @@ class AuthoritativeTurnSession(
     private val observedOutcomes = ArrayList<TurnIntentOutcome>()
     private var lease: String? = null
     private var revision = -1L
+    private var cachedContent: String? = null
+    private var cachedCheckpoint: GameInfo? = null
 
     fun submit(intent: TurnIntent): TurnIntent = outbox.enqueue(intent)
 
@@ -34,7 +36,7 @@ class AuthoritativeTurnSession(
         var state = observe(outcomes)
         for (attempt in 0 until 16) {
             val entry = state.pending.firstOrNull() ?: break
-            val checkpoint = UncivFiles.gameInfoFromString(state.content)
+            val checkpoint = checkpointFor(state)
             if (checkpoint.civilizations.none { it.playerId == playerId && it.isHuman() && !it.isSpectator && it.isAlive() }) break
             if (lease == null) lease = server.acquireAuthorityLease(gameId)
             val token = lease ?: break
@@ -62,15 +64,25 @@ class AuthoritativeTurnSession(
             }
             state = observe(outcomes)
         }
-        val confirmed = UncivFiles.gameInfoFromString(state.content)
-        confirmed.authoritativeRevision = state.revision
+        val confirmed = checkpointFor(state)
         val update = Update(confirmed, state.revision, outcomes.toList())
         outcomes.clear()
         update
     }
 
+    /** Reuses the last parsed checkpoint when the service omits an unchanged body. */
+    private fun checkpointFor(state: AuthoritativeTurnState): GameInfo {
+        if (state.content.isNotEmpty() && state.content != cachedContent) {
+            cachedContent = state.content
+            cachedCheckpoint = UncivFiles.gameInfoFromString(state.content)
+        }
+        val checkpoint = cachedCheckpoint ?: error("Authority state did not include a checkpoint")
+        checkpoint.authoritativeRevision = state.revision
+        return checkpoint
+    }
+
     private suspend fun observe(outcomes: ArrayList<TurnIntentOutcome>): AuthoritativeTurnState {
-        val state = server.downloadAuthorityState(gameId, outcomeCursor)
+        val state = server.downloadAuthorityState(gameId, outcomeCursor, revision)
         check(state.revision >= revision) { "Authority checkpoint revision went backwards" }
         revision = state.revision
         for (outcome in state.outcomes) {

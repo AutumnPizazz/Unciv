@@ -58,8 +58,9 @@ class MultiplayerServer private constructor(
 
     fun getServerUrl() = serverUrl
 
-    suspend fun downloadAuthorityState(gameId: String, after: Long = 0): AuthoritativeTurnState =
-        json().fromJson(AuthoritativeTurnState::class.java, serverStorage().authorityRequest(gameId, "?after=$after", "GET"))
+    suspend fun downloadAuthorityState(gameId: String, after: Long = 0, knownRevision: Long = -1): AuthoritativeTurnState =
+        json().fromJson(AuthoritativeTurnState::class.java,
+            serverStorage().authorityRequest(gameId, "?after=$after&revision=$knownRevision", "GET"))
 
     suspend fun submitTurnIntent(gameId: String, intent: TurnIntent): TurnIntentEntry =
         json().fromJson(TurnIntentEntry::class.java, serverStorage().authorityRequest(gameId, "/intents", "POST", json().toJson(intent)))

@@ -114,3 +114,21 @@ node scripts/check-docs-links.mjs .vitepress/dist
 尚未完成：真实桌面/Android 界面与完整对局验收、移动端后台恢复、生产服务与超大存档性能验证。
 
 验证：`./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`。覆盖模组触发式单位动作的 id 校验与隔离执行、拒绝无效 id、提示关闭状态写回、View API 只提交意图，以及既有权威路径回归。
+
+## 阶段十验收
+
+优化空闲轮询与权威执行开销。权威队列读取支持已知修订号：服务端修订号与客户端一致时返回空检查点正文，不传或传 `-1` 保持返回完整检查点；客户端会话缓存最近解析的检查点，仅在修订号变化或正文变化时重新解析并复用已确认对象，避免每 500ms 下载和反序列化整份存档。阶段九的规则集复用与本次传输优化共同降低大存档与大型模组的重复开销。
+
+完整验证通过：`./gradlew :tests:test` 共 1736 项测试，1706 项通过、30 项跳过；`desktop:dist`、`:android:compileDebugKotlin` 构建通过；`./playtest-sim/run.sh`、`real`、`authority` 三种本地双客户端/重开投票/权威双会话模拟通过（权威模拟额外验证已知修订号读取时省略检查点正文）；服务端目录 `go build ./...`、`go vet ./...`、`golangci-lint run ./...`、`golangci-lint fmt --diff ./...` 通过；文档站构建及 9684 条内部链接校验通过。新增的 SQLite 协议检查覆盖超时就绪与权威回档。
+
+尚未完成：真实桌面/Android 界面与完整对局验收、移动端后台恢复、生产服务与超大存档性能验证。
+
+验证命令：
+
+```bash
+./gradlew :tests:test desktop:dist :android:compileDebugKotlin
+./playtest-sim/run.sh
+./playtest-sim/run.sh real
+./playtest-sim/run.sh authority
+cd docs-vitepress && npm run docs:build && node scripts/check-docs-links.mjs .vitepress/dist
+```

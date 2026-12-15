@@ -112,3 +112,21 @@ All existing game-state-mutating UI entries either submit intents or are hidden 
 Remaining: real desktop/Android UI and complete-game acceptance, mobile background recovery, the production service, and very large save performance validation.
 
 Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`. Covers id validation and isolated execution of mod-triggered unit actions, rejection of missing ids, dismissal persistence, View API intent-only behavior, and existing authority regressions.
+
+## Stage 10 acceptance
+
+Idle polling and authority execution overhead are reduced. Authority reads accept a known revision: when it matches the service revision, the response omits the checkpoint body, while omitted or `-1` still returns the full checkpoint. The client session caches the last parsed checkpoint and reparses or swaps it only when the revision or body changes, avoiding downloading and deserializing the whole save every 500 ms. Together with the stage 9 ruleset reuse, this lowers repeated overhead for large saves and mods.
+
+Full validation passed: `./gradlew :tests:test` ran 1736 tests with 1706 passed and 30 skipped; `desktop:dist` and `:android:compileDebugKotlin` built; all three `./playtest-sim/run.sh` modes (embedded, real, and authority) passed, with the authority simulation additionally checking that a known revision omits the checkpoint body; service checks `go build ./...`, `go vet ./...`, `golangci-lint run ./...`, and `golangci-lint fmt --diff ./...` passed; the documentation build and 9684 internal-link checks passed. New SQLite protocol checks covered timeout readiness and authoritative rollback.
+
+Remaining: real desktop/Android UI and complete-game acceptance, mobile background recovery, the production service, and very large save performance validation.
+
+Validation commands:
+
+```bash
+./gradlew :tests:test desktop:dist :android:compileDebugKotlin
+./playtest-sim/run.sh
+./playtest-sim/run.sh real
+./playtest-sim/run.sh authority
+cd docs-vitepress && npm run docs:build && node scripts/check-docs-links.mjs .vitepress/dist
+```
