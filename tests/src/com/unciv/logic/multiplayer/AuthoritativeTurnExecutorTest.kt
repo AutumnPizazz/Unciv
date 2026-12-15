@@ -8,6 +8,7 @@ import com.unciv.logic.civilization.diplomacy.DiplomaticStatus
 import com.unciv.json.json
 import com.unciv.logic.GameInfo
 import com.unciv.logic.city.CityFocus
+import com.unciv.models.SpyAction
 import com.unciv.models.ruleset.PerpetualConstruction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -531,6 +532,53 @@ class AuthoritativeTurnExecutorTest {
         assertFalse(annexed.gameInfo.getCivilization(civ.civID).cities.first { it.id == city.id }.isPuppet)
         assertTrue(city.isPuppet)
         assertTrue(city.name != "Nova")
+    }
+
+
+    @Test
+    fun spyMovementAndActionsExecuteOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(5) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val city = fixture.addCity(civ, fixture.getTile(0, 0))
+        val scout = fixture.addUnit("Warrior", civ, fixture.getTile(0, 0))
+        scout.updateVisibleTiles()
+        val spy = civ.espionageManager.addSpy()
+
+        val moved = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "spy.move", name = spy.name, cityId = city.id
+        ))
+        assertTrue(moved.reason, moved.accepted)
+        val movedSpy = moved.gameInfo.getCivilization(civ.civID).espionageManager.spyList
+            .first { it.name == spy.name }
+        assertEquals(SpyAction.Moving, movedSpy.action)
+        assertTrue(spy.isIdle())
+
+        val counter = AuthoritativeTurnExecutor.execute(moved.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "spy.action", name = spy.name,
+            names = arrayListOf(SpyAction.CounterIntelligence.name)
+        ))
+        assertTrue(counter.reason, counter.accepted)
+        val counterSpy = counter.gameInfo.getCivilization(civ.civID).espionageManager.spyList
+            .first { it.name == spy.name }
+        assertEquals(SpyAction.CounterIntelligence, counterSpy.action)
+        assertEquals(10, counterSpy.turnsRemainingForAction)
+        assertEquals(SpyAction.Moving, moved.gameInfo.getCivilization(civ.civID)
+            .espionageManager.spyList.first { it.name == spy.name }.action)
+
+        val hidden = AuthoritativeTurnExecutor.execute(counter.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "spy.move", name = spy.name, cityId = ""
+        ))
+        assertTrue(hidden.reason, hidden.accepted)
+        assertTrue(hidden.gameInfo.getCivilization(civ.civID).espionageManager.spyList
+            .first { it.name == spy.name }.isIdle())
+
+        val coupRejected = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "spy.action", name = spy.name,
+            names = arrayListOf(SpyAction.Coup.name)
+        ))
+        assertFalse(coupRejected.accepted)
+        assertTrue(spy.isIdle())
     }
 
 }

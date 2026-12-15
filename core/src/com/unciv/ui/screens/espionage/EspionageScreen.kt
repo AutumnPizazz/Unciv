@@ -14,6 +14,7 @@ import com.unciv.logic.city.City
 import com.unciv.logic.civilization.Civilization
 import com.unciv.logic.civilization.diplomacy.DiplomacyFlags
 import com.unciv.logic.multiplayer.SimultaneousTurnStateAction
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.models.Spy
 import com.unciv.models.SpyAction
 import com.unciv.models.translations.tr
@@ -36,7 +37,9 @@ import com.unciv.ui.components.widgets.AutoScrollPane
 import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.popups.AnimatedMenuPopup
 import com.unciv.ui.popups.ConfirmPopup
+import com.unciv.ui.popups.hasOpenPopups
 import com.unciv.ui.screens.basescreen.BaseScreen
+import com.unciv.ui.screens.worldscreen.AuthoritativeRestorableScreen
 import com.unciv.ui.screens.worldscreen.WorldScreen
 import yairm210.purity.annotations.Pure
 import kotlin.collections.iterator
@@ -45,7 +48,7 @@ import kotlin.collections.iterator
 private typealias Location = City?
 
 /** Screen used for moving spies between cities */
-class EspionageScreen(val civInfo: Civilization, val worldScreen: WorldScreen) : BaseScreen() {
+class EspionageScreen(val civInfo: Civilization, val worldScreen: WorldScreen) : BaseScreen(), AuthoritativeRestorableScreen {
     private val collator = UncivGame.Current.settings.getCollatorFromLocale()
 
     private val spySelectionTable = Table()
@@ -113,6 +116,28 @@ class EspionageScreen(val civInfo: Civilization, val worldScreen: WorldScreen) :
 
     private fun positionCloseButton() {
         closeButton.setPosition(stage.width - 10f, stage.height - 10f, Align.topRight)
+    }
+
+    override fun createAuthoritativeRestore(): ((WorldScreen) -> BaseScreen?)? {
+        if (hasOpenPopups()) return null
+        val civId = civInfo.civID
+        return { newWorldScreen ->
+            val newCiv = newWorldScreen.gameInfo.getCivilizationOrNull(civId)
+            if (newCiv == null) null else EspionageScreen(newCiv, newWorldScreen)
+        }
+    }
+
+    private fun setSpyAction(spy: Spy, action: SpyAction, turns: Int) {
+        if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+            worldScreen.submitAuthoritativeIntent(TurnIntent(
+                civId = civInfo.civID, type = "spy.action", name = spy.name,
+                names = arrayListOf(action.name)
+            ))
+        } else {
+            worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Espionage) {
+                spy.setAction(action, turns)
+            }
+        }
     }
 
     // Not using `RecreateOnResize` because this one is fine with resizes, exept we want to flip SplitPane arrangement for portrait
@@ -186,7 +211,7 @@ class EspionageScreen(val civInfo: Civilization, val worldScreen: WorldScreen) :
         moveSpyButton.onRightClick {
             onSpyRightClicked(spy)
         }
-        if (!worldScreen.canChangeState || !spy.isAlive() || civInfo.isDefeated()) {
+        if ((!worldScreen.canChangeState && !worldScreen.canSubmitAuthoritativeIntent) || !spy.isAlive() || civInfo.isDefeated()) {
             // Spectators aren't allowed to move the spies of the Civs they are viewing
             moveSpyButton.disable()
         } else {
@@ -282,7 +307,7 @@ class EspionageScreen(val civInfo: Civilization, val worldScreen: WorldScreen) :
         add(starTable).center().padLeft(-4f)
 
         // Spectators aren't allowed to move the spies of the Civs they are viewing
-        if (worldScreen.canChangeState && spy.isAlive() && !civInfo.isDefeated()) {
+        if ((worldScreen.canChangeState || worldScreen.canSubmitAuthoritativeIntent) && spy.isAlive() && !civInfo.isDefeated()) {
             onClick {
                 onSpyClicked(moveSpyButtons[spy]!!, spy)
             }
@@ -378,9 +403,16 @@ class EspionageScreen(val civInfo: Civilization, val worldScreen: WorldScreen) :
         }
 
         private fun move() {
-            // Moving a spy mutates civ state; record it so simultaneous-turn replay reproduces it
-            worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Espionage) {
-                selectedSpy!!.moveTo(location)
+            val spy = selectedSpy!!
+            if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+                val spyView = worldScreen.selectedGameView.getSpyView(spy)
+                val cityView = location?.let { worldScreen.selectedGameView.getForeignCityView(it) }
+                spyView.tryMoveTo(cityView)
+            } else {
+                // Moving a spy mutates civ state; record it so simultaneous-turn replay reproduces it
+                worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Espionage) {
+                    spy.moveTo(location)
+                }
             }
             resetSelection()
             update()
@@ -430,16 +462,12 @@ class EspionageScreen(val civInfo: Civilization, val worldScreen: WorldScreen) :
                         "chance of success?",
                     "Stage Coup"
                 ) {
-                    worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Espionage) {
-                        spy.setAction(SpyAction.Coup, 1)
-                    }
+                    setSpyAction(spy, SpyAction.Coup, 1)
                     fist.color = Color.DARK_GRAY
                     update()
                 }.open()
             } else {
-                worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Espionage) {
-                    spy.setAction(SpyAction.CounterIntelligence, 10)
-                }
+                setSpyAction(spy, SpyAction.CounterIntelligence, 10)
                 fist.color = Color.WHITE
                 update()
             }

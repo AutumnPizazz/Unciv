@@ -1,6 +1,7 @@
 package com.unciv.view
 
 import com.unciv.logic.civilization.Civilization
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.models.Spy
 import yairm210.purity.annotations.Readonly
 
@@ -21,6 +22,11 @@ class SpyView(private val spy: Spy,
 
     // Actions
     fun tryMoveTo(foreignCityView: ForeignCityView?): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = spy.civInfo.civID, type = "spy.move", name = spy.name,
+            cityId = foreignCityView?.id.orEmpty()
+        ))
+        if (submitted != null) return submitted
         spy.moveTo(foreignCityView?.unwrap())
         return true
     }

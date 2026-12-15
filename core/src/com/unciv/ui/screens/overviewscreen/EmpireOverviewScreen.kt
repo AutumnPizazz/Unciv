@@ -7,6 +7,7 @@ import com.unciv.logic.civilization.Notification
 import com.unciv.ui.components.extensions.getCloseButton
 import com.unciv.ui.components.input.KeyboardBinding
 import com.unciv.ui.components.widgets.TabbedPager
+import com.unciv.ui.popups.hasOpenPopups
 import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.screens.basescreen.BaseScreen
 import com.unciv.ui.screens.basescreen.RecreateOnResize
@@ -17,7 +18,7 @@ class EmpireOverviewScreen(
     private var viewingPlayer: CivView,
     defaultCategory: EmpireOverviewCategories? = null,
     selection: String = ""
-) : BaseScreen(), RecreateOnResize {
+) : BaseScreen(), RecreateOnResize, com.unciv.ui.screens.worldscreen.AuthoritativeRestorableScreen {
     // 50 normal button height + 2*10 topTable padding + 2 Separator + 2*5 centerTable padding
     // Since a resize recreates this screen this should be fine as a val
     internal val centerAreaHeight = stage.height - 82f
@@ -78,6 +79,17 @@ class EmpireOverviewScreen(
     override fun recreate(): BaseScreen {
         tabbedPager.selectPage(-1)  // trigger deselect on _old_ instance so the tabs can persist their stuff
         return EmpireOverviewScreen(viewingPlayer, persistState.last)
+    }
+
+    override fun createAuthoritativeRestore(): ((com.unciv.ui.screens.worldscreen.WorldScreen) -> BaseScreen?)? {
+        if (hasOpenPopups()) return null
+        val civId = viewingPlayer.getCiv().civID
+        val category = persistState.last
+        return { newWorldScreen ->
+            val civ = newWorldScreen.gameInfo.getCivilizationOrNull(civId)
+            if (civ == null) null
+            else EmpireOverviewScreen(newWorldScreen.selectedGameView.getCivView(civ), category)
+        }
     }
 
     fun resizePage(tab: EmpireOverviewTab) {

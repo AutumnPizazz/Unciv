@@ -215,9 +215,14 @@ class MoveSpyOverlayButtonData(val spyView: SpyView, val cityView: ForeignCityVi
     private fun moveSpyAndReturnToEspionage(worldMapHolder: WorldMapHolder) {
         val worldScreen = worldMapHolder.worldScreen
         if (cityView != null) {
-            if (worldScreen.gameInfo.isSimultaneousTurnsMode() && !worldScreen.canChangeState) return
-            worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Espionage) {
-                spyView.tryMoveTo(cityView)
+            if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+                if (!worldScreen.canSubmitAuthoritativeIntent) return
+                if (!spyView.tryMoveTo(cityView)) return
+            } else {
+                if (worldScreen.gameInfo.isSimultaneousTurnsMode() && !worldScreen.canChangeState) return
+                worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Espionage) {
+                    spyView.tryMoveTo(cityView)
+                }
             }
         }
         worldScreen.game.pushScreen { EspionageScreen(worldScreen.selectedCiv, worldScreen) }

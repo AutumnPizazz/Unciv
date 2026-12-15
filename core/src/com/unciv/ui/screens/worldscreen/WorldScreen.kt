@@ -232,16 +232,16 @@ class WorldScreen(
                                 authoritativeFailures.add(outcome.reason)
                         }
                         val currentScreen = game.screen
-                        val cityRestoreState = (currentScreen as? CityScreen)
-                            ?.takeIf { !it.hasOpenPopups() }?.getRestoreState()
+                        val screenRestoreFactory = (currentScreen as? AuthoritativeRestorableScreen)
+                            ?.createAuthoritativeRestore()
                         if (update.revision != gameInfo.authoritativeRevision) {
                             isPlayersTurn = false
-                            if (currentScreen === this@WorldScreen && !hasOpenPopups() || cityRestoreState != null) {
+                            if (currentScreen === this@WorldScreen && !hasOpenPopups() || screenRestoreFactory != null) {
                                 replacing = true
                                 update.gameInfo.isUpToDate = true
                                 startNewScreenJob(update.gameInfo, autoPlay,
                                     authorityFailures = authoritativeFailures.toList(),
-                                    cityScreenRestore = cityRestoreState)
+                                    screenRestoreFactory = screenRestoreFactory)
                             }
                         }
                         if (!replacing && authoritativeFailures.isNotEmpty()) {
@@ -1997,7 +1997,7 @@ private fun startNewScreenJob(
     autosaveDisabled: Boolean = false,
     settlementFailures: List<SimultaneousTurnFailedOperation> = emptyList(),
     authorityFailures: List<String> = emptyList(),
-    cityScreenRestore: CityScreen.RestoreState? = null
+    screenRestoreFactory: ((WorldScreen) -> BaseScreen?)? = null
 ) {
     Concurrency.run {
         val newWorldScreen = try {
@@ -2021,24 +2021,16 @@ private fun startNewScreenJob(
             newWorldScreen.autoSave()
         }
 
-        if (cityScreenRestore != null) withGLContext {
-            val city = gameInfo.getCivilizationOrNull(cityScreenRestore.owningCivId)?.cities
-                ?.firstOrNull { it.id == cityScreenRestore.cityId }
-            if (city == null) {
+        if (screenRestoreFactory != null) withGLContext {
+            val restoredScreen = screenRestoreFactory(newWorldScreen)
+            if (restoredScreen == null) {
                 if (authorityFailures.isNotEmpty())
                     ToastPopup(authorityFailures.joinToString("\n") { it.tr() }, newWorldScreen, 4000)
             } else {
-                val cityView = newWorldScreen.selectedGameView.getCityView(city)
-                val selectedConstruction = cityScreenRestore.selectedConstructionName?.let { name ->
-                    try { cityView.constructions.getConstruction(name) } catch (_: Exception) { null }
-                }
-                val selectedTile = cityScreenRestore.selectedTilePosition?.let {
-                    newWorldScreen.selectedGameView.tileMapView.getTile(it)
-                }
-                UncivGame.Current.pushScreen({ newCityScreen ->
+                UncivGame.Current.pushScreen({ newScreen ->
                     if (authorityFailures.isNotEmpty())
-                        ToastPopup(authorityFailures.joinToString("\n") { it.tr() }, newCityScreen, 4000)
-                }) { CityScreen(cityView, selectedConstruction, selectedTile) }
+                        ToastPopup(authorityFailures.joinToString("\n") { it.tr() }, newScreen, 4000)
+                }) { restoredScreen }
             }
         } else if (authorityFailures.isNotEmpty()) withGLContext {
             ToastPopup(authorityFailures.joinToString("\n") { it.tr() }, newWorldScreen, 4000)

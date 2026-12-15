@@ -45,6 +45,7 @@ import com.unciv.ui.popups.ConfirmPopup
 import com.unciv.ui.popups.Popup
 import com.unciv.ui.popups.ToastPopup
 import com.unciv.ui.popups.closeAllPopups
+import com.unciv.ui.popups.hasOpenPopups
 import com.unciv.ui.screens.basescreen.BaseScreen
 import com.unciv.ui.screens.basescreen.RecreateOnResize
 import com.unciv.ui.screens.worldscreen.WorldScreen
@@ -62,7 +63,7 @@ class CityScreen(
      *  to avoid premature stops or rewinds. Only the fresh CityScreen from WorldScreen or Overview
      *  will instantiate a new CityAmbiencePlayer and start playing. */
     ambiencePlayer: CityAmbiencePlayer? = null
-): BaseScreen(), RecreateOnResize {
+): BaseScreen(), RecreateOnResize, com.unciv.ui.screens.worldscreen.AuthoritativeRestorableScreen {
     companion object {
         /** Distance from stage edges to floating widgets */
         const val posFromEdge = 5f
@@ -620,19 +621,39 @@ class CityScreen(
         updateTileGroups()
     }
 
-    class RestoreState(
+    private class RestoreState(
         val cityId: String,
         val owningCivId: String,
         val selectedConstructionName: String?,
         val selectedTilePosition: com.unciv.logic.map.HexCoord?
     )
 
-    fun getRestoreState() = RestoreState(
+    private fun getRestoreState() = RestoreState(
         cityId = cityView.getCity().id,
         owningCivId = cityView.getCity().civ.civID,
         selectedConstructionName = selectedConstruction?.name,
         selectedTilePosition = selectedTile?.position()
     )
+
+    override fun createAuthoritativeRestore(): ((WorldScreen) -> BaseScreen?)? {
+        if (hasOpenPopups()) return null
+        val state = getRestoreState()
+        return { newWorldScreen ->
+            val city = newWorldScreen.gameInfo.getCivilizationOrNull(state.owningCivId)?.cities
+                ?.firstOrNull { it.id == state.cityId }
+            if (city == null) null
+            else {
+                val cityView = newWorldScreen.selectedGameView.getCityView(city)
+                val selectedConstruction = state.selectedConstructionName?.let { name ->
+                    try { cityView.constructions.getConstruction(name) } catch (_: Exception) { null }
+                }
+                val selectedTile = state.selectedTilePosition?.let {
+                    newWorldScreen.selectedGameView.tileMapView.getTile(it)
+                }
+                CityScreen(cityView, selectedConstruction, selectedTile)
+            }
+        }
+    }
 
     fun exit() {
         val newScreen = game.popScreen()

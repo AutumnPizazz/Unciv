@@ -251,6 +251,29 @@ class AuthoritativeTurnClientTest {
     }
 
     @Test
+    fun spyMovementIsSubmittedWithoutMutatingTheConfirmedState() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val city = fixture.addCity(civ, fixture.getTile(0, 0))
+        val spy = civ.espionageManager.addSpy()
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        val received = ArrayList<TurnIntent>()
+        fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
+        val view = GameView(fixture.gameInfo, civ)
+        val spyView = view.getSpyView(spy)
+        val cityView = view.getForeignCityView(city)
+        assertTrue(spyView.tryMoveTo(cityView))
+        assertEquals("spy.move", received.last().type)
+        assertEquals(spy.name, received.last().name)
+        assertEquals(city.id, received.last().cityId)
+        assertTrue(spy.isIdle())
+        assertEquals(null, spy.getCityOrNull())
+        assertTrue(spyView.tryMoveTo(null))
+        assertEquals("", received.last().cityId)
+        assertTrue(spy.isIdle())
+    }
+
+    @Test
     fun publishedOutcomeCursorSurvivesReplacingTheClientSession() {
         val directory = FileHandle(File(System.getProperty("user.home"), "tmp/Unciv/authority-tests/${UUID.randomUUID()}"))
         try {

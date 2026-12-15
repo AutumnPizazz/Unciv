@@ -17,6 +17,7 @@ import com.unciv.logic.map.mapunit.PossibleUpgrade
 import com.unciv.logic.map.mapunit.actions.UnitActions
 import com.unciv.logic.map.tile.RoadStatus
 import com.unciv.logic.map.tile.Tile
+import com.unciv.models.SpyAction
 import com.unciv.models.UnitActionType
 import com.unciv.models.ruleset.Building
 import com.unciv.models.ruleset.Building.BuildingType
@@ -230,6 +231,33 @@ object AuthoritativeTurnExecutor {
                         unit.promotions.XP < unit.promotions.xpForNextPromotion())
                         return rejected("This promotion is no longer available")
                     unit.promotions.addPromotion(name)
+                }
+            }
+            "spy.move" -> {
+                val spy = civ.espionageManager.spyList.firstOrNull { it.name == intent.name }
+                if (spy == null || !spy.isAlive()) return rejected("The spy is no longer there")
+                if (intent.cityId.isEmpty()) {
+                    spy.moveTo(null)
+                } else {
+                    val targetCity = working.getCities().firstOrNull { it.id == intent.cityId }
+                        ?: return rejected("This spy cannot move there")
+                    if (!spy.canMoveTo(targetCity)) return rejected("This spy cannot move there")
+                    spy.moveTo(targetCity)
+                }
+            }
+            "spy.action" -> {
+                val spy = civ.espionageManager.spyList.firstOrNull { it.name == intent.name }
+                if (spy == null || !spy.isAlive()) return rejected("The spy is no longer there")
+                when (intent.names.firstOrNull()) {
+                    SpyAction.Coup.name -> {
+                        if (!spy.canDoCoup()) return rejected("This spy action is no longer available")
+                        spy.setAction(SpyAction.Coup, 1)
+                    }
+                    SpyAction.CounterIntelligence.name -> {
+                        if (spy.getCityOrNull() == null) return rejected("This spy action is no longer available")
+                        spy.setAction(SpyAction.CounterIntelligence, 10)
+                    }
+                    else -> return rejected("This spy action is no longer available")
                 }
             }
             "city.purchase" -> {
