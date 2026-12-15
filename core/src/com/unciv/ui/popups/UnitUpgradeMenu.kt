@@ -88,7 +88,7 @@ class UnitUpgradeMenu(
         val upgradeAllButton = getButton(upgradeAllText, KeyboardBinding.UpgradeAll, ::doAllUpgrade)
         val insufficientGold = unit.civ().gold < allCost
         val insufficientResources = getInsufficientResourcesMessage(allResources, unit.civ())
-        upgradeAllButton.isDisabled = !GUI.isAllowedChangeState() || insufficientGold || insufficientResources.isNotEmpty()
+        upgradeAllButton.isDisabled = !GUI.isAllowedChangeStateOrAuthority() || insufficientGold || insufficientResources.isNotEmpty()
         add(upgradeAllButton).padTop(7f).growX().row()
         if (insufficientResources.isEmpty()) return@apply
         val label = ColorMarkupLabel(insufficientResources, Color.SCARLET)
@@ -109,16 +109,24 @@ class UnitUpgradeMenu(
     }
 
     private fun doUpgrade() {
-        if (!GUI.isAllowedChangeState()) return
+        if (!GUI.isAllowedChangeStateOrAuthority()) return
         SoundPlayer.play(UiUnitActionType.Upgrade.uncivSound)
+        if (GUI.getWorldScreen().gameInfo.isAuthoritativeTurnsClient()) {
+            unit.tryUpgradeTo(unitToUpgradeTo)
+            return
+        }
         GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(UnitActionType.Upgrade) {
             unit.tryUpgradeTo(unitToUpgradeTo)
         }
     }
 
     private fun doAllUpgrade() {
-        if (!GUI.isAllowedChangeState()) return
+        if (!GUI.isAllowedChangeStateOrAuthority()) return
         SoundPlayer.playRepeated(UiUnitActionType.Upgrade.uncivSound)
+        if (GUI.getWorldScreen().gameInfo.isAuthoritativeTurnsClient()) {
+            unit.tryUpgradeAllTo(unitToUpgradeTo)
+            return
+        }
         GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(UnitActionType.Upgrade) {
             for (unit in allUpgradableUnits) unit.tryUpgradeTo(unitToUpgradeTo)
         }

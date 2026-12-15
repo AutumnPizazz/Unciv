@@ -55,7 +55,8 @@ class PromotionPickerScreen private constructor(
     private var lines = ArrayList<Image>()
 
     // [acceptPromotion] will [recreate] the screen, so these are constant for this picker's lifetime
-    private val canChangeState = GUI.isAllowedChangeState()
+    private val isAuthority = GUI.isWorldLoaded() && GUI.getWorldScreen().gameInfo.isAuthoritativeTurnsClient()
+    private val canChangeState = GUI.isAllowedChangeStateOrAuthority()
     private val canPromoteNow = canChangeState &&
             unit.canBePromoted() &&
             unit.hasMovement() && unit.attacksThisTurn == 0
@@ -119,6 +120,14 @@ class PromotionPickerScreen private constructor(
 
         val path = tree.getPathTo(button.node.promotion)
         SoundPlayer.playRepeated(UncivSound.Promote, path.size.coerceAtMost(2))
+
+        if (GUI.getWorldScreen().gameInfo.isAuthoritativeTurnsClient()) {
+            if (!GUI.getWorldScreen().canSubmitAuthoritativeIntent) return
+            if (!unit.tryAddPromotions(path.map { it.name })) return
+            onChange?.invoke()
+            game.popScreen()
+            return
+        }
 
         GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(UnitActionType.Promote) {
             for (promotion in path)
@@ -206,7 +215,7 @@ class PromotionPickerScreen private constructor(
          then player should not be able to save promotion in enermy tiles/puppet citys 
          even their own because you can't build any unit there.
         */ 
-        if (!unit.canSaveDefaultPromotions()) return
+        if (isAuthority || !unit.canSaveDefaultPromotions()) return
         val checkBoxSaveUnitPromotion = "Default promotions for [${unit.getBaseUnit().name}]".toCheckBox(saveUnitPromotion) {saveUnitPromotion = it}
         topTable.add(checkBoxSaveUnitPromotion).left().padTop(10f)
     }

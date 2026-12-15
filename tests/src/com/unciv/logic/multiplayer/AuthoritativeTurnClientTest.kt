@@ -39,13 +39,64 @@ class AuthoritativeTurnClientTest {
         val view = GameView(fixture.gameInfo, civ).getMapUnitView(unit)
         assertTrue(view.trySetInstanceName("Vanguard"))
         assertTrue(view.tryMoveToTile(GameView(fixture.gameInfo, civ).getTile(fixture.getTile(1, 0))))
-        assertEquals(listOf("unit.rename", "unit.move"), received.map { it.type })
+        assertTrue(view.tryDisband())
+        assertEquals("unit.disband", received.last().type)
+        assertEquals(listOf("unit.rename", "unit.move", "unit.disband"), received.map { it.type })
         assertEquals(null, unit.instanceName)
         assertEquals(fixture.getTile(0, 0), unit.currentTile)
-        assertFalse(view.tryDisband())
         assertFalse(view.tryAddPromotion("Drill I"))
         assertFalse(view.trySetMoveToAction(GameView(fixture.gameInfo, civ).getTile(fixture.getTile(1, 0))))
         assertFalse(unit.isDestroyed)
+    }
+
+    @Test
+    fun unitManagementActionsSubmitIntentsWithoutMutatingTheConfirmedState() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val city = fixture.addCity(civ, fixture.getTile(0, 0))
+        val unit = fixture.addUnit("Warrior", civ, fixture.getTile(0, 0))
+        val worker = fixture.addUnit("Worker", civ, fixture.getTile(1, 0))
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        val received = ArrayList<TurnIntent>()
+        fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
+        val gameView = GameView(fixture.gameInfo, civ)
+        val unitView = gameView.getMapUnitView(unit)
+        val workerView = gameView.getMapUnitView(worker)
+        val target = gameView.getTile(fixture.getTile(1, 0))
+        val targetBaseUnit = fixture.ruleset.units.getValue("Warrior")
+
+        assertTrue(unitView.tryUpgradeTo(targetBaseUnit))
+        assertEquals("unit.upgrade", received.last().type)
+        assertEquals("Warrior", received.last().name)
+        assertFalse(received.last().flag)
+        assertTrue(unitView.tryUpgradeAllTo(targetBaseUnit))
+        assertTrue(received.last().flag)
+        assertTrue(unitView.tryAddPromotions(listOf("Drill I")))
+        assertEquals("unit.promote", received.last().type)
+        assertEquals(listOf("Drill I"), received.last().names)
+        assertTrue(workerView.tryStartWorkingOnImprovement(fixture.ruleset.tileImprovements.getValue("Farm")))
+        assertEquals("unit.improvement", received.last().type)
+        assertTrue(workerView.tryStopWorkingOnImprovement())
+        assertEquals("unit.stopImprovement", received.last().type)
+        assertTrue(workerView.tryStartRoadConnection(target))
+        assertEquals("unit.road", received.last().type)
+        assertTrue(unitView.trySwapMoveToTile(target, keepEscorting = true))
+        assertEquals("unit.swap", received.last().type)
+        assertTrue(received.last().flag)
+        assertTrue(unitView.tryResetAction())
+        assertEquals("unit.resetAction", received.last().type)
+        assertTrue(unitView.tryDisband())
+        assertEquals("unit.disband", received.last().type)
+
+        assertEquals("Warrior", unit.name)
+        assertTrue(unit.promotions.promotions.isEmpty())
+        assertTrue(unit.currentTile.improvementInProgress == null)
+        assertTrue(worker.automatedRoadConnectionDestination == null)
+        assertEquals(fixture.getTile(0, 0), unit.currentTile)
+        assertEquals(1, civ.cities.size)
+        assertEquals(city.id, civ.cities.single().id)
+        assertFalse(unit.isDestroyed)
+        assertFalse(worker.isDestroyed)
     }
 
     @Test

@@ -1,16 +1,25 @@
 package com.unciv.logic.multiplayer
 
+import com.unciv.Constants
 import com.unciv.json.json
 import com.unciv.logic.GameInfo
+import com.unciv.logic.automation.unit.RoadToAutomation
 import com.unciv.logic.battle.AttackableTile
 import com.unciv.logic.battle.Battle
 import com.unciv.logic.battle.CityCombatant
 import com.unciv.logic.battle.MapUnitCombatant
 import com.unciv.logic.battle.TargetHelper
+import com.unciv.logic.map.MapPathing
+import com.unciv.logic.map.mapunit.MapUnit
+import com.unciv.logic.map.mapunit.PossibleUpgrade
 import com.unciv.logic.map.mapunit.actions.UnitActions
+import com.unciv.logic.map.tile.RoadStatus
 import com.unciv.models.UnitActionType
 import com.unciv.models.ruleset.INonPerpetualConstruction
+import com.unciv.models.ruleset.unique.GameContext
+import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.stats.Stat
+import com.unciv.view.GameView
 
 /** A player's intent. It contains identifiers and arguments, never client-computed game effects. */
 data class TurnIntent(
@@ -92,6 +101,111 @@ object AuthoritativeTurnExecutor {
                 if (unit.currentTile != destination)
                     unit.action = "moveTo ${intent.x},${intent.y}"
                 else unit.action = null
+            }
+            "unit.disband" -> {
+                if (unit == null || unit.isDestroyed || !unit.hasMovement()) return rejected("The unit is no longer there")
+                unit.disband()
+                civ.updateStatsForNextTurn()
+            }
+            "unit.resetAction" -> {
+                if (unit == null || unit.isDestroyed) return rejected("The unit is no longer there")
+                unit.action = null
+            }
+            "unit.improvement" -> {
+                if (unit == null || unit.isDestroyed || !unit.hasMovement()) return rejected("The unit is no longer there")
+                val tile = unit.currentTile
+                val improvement = working.ruleset.tileImprovements[intent.name] ?: return rejected("This improvement cannot be built there")
+                if (improvement.name == Constants.cancelImprovementOrder || tile.isCityCenter() || tile.isMarkedForCreatesOneImprovement() ||
+                    tile.improvementInProgress == improvement.name || !unit.canBuildImprovement(improvement))
+                    return rejected("This improvement cannot be built there")
+                val gameContext = GameContext(civInfo = civ, unit = unit, tile = tile)
+                if (!tile.improvementFunctions.canBuildImprovement(improvement, gameContext))
+                    return rejected("This improvement cannot be built there")
+                val queued = when {
+                    intent.names.isEmpty() -> null
+                    intent.names.size > 1 -> return rejected("This improvement cannot be built there")
+                    else -> working.ruleset.tileImprovements[intent.names.first()]
+                        ?: return rejected("This improvement cannot be built there")
+                }
+                if (queued != null && (queued.name == improvement.name || queued.name == Constants.cancelImprovementOrder ||
+                    queued.turnsToBuild == -1 || !unit.canBuildImprovement(queued)))
+                    return rejected("This improvement cannot be built there")
+                tile.startWorkingOnImprovement(improvement, civ, unit)
+                if (queued != null) tile.queueImprovement(queued, civ, unit)
+                unit.action = null
+            }
+            "unit.stopImprovement" -> {
+                if (unit == null || unit.isDestroyed) return rejected("The unit is no longer there")
+                if (unit.currentTile.isMarkedForCreatesOneImprovement()) return rejected("This improvement cannot be cancelled")
+                unit.currentTile.stopWorkingOnImprovement()
+            }
+            "unit.road" -> {
+                if (unit == null || unit.isDestroyed || !unit.hasUnique(UniqueType.BuildImprovements) ||
+                    civ.tech.getBestRoadAvailable() == RoadStatus.None)
+                    return rejected("This action is no longer available")
+                val destination = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("This action is no longer available")
+                if (!MapPathing.isValidRoadPathTile(civ, destination) ||
+                    (destination != unit.currentTile && MapPathing.getRoadPath(civ, unit.currentTile, destination) == null))
+                    return rejected("This action is no longer available")
+                unit.automatedRoadConnectionDestination = destination.position
+                unit.action = Constants.connectRoadAction
+                unit.automated = true
+                val unitView = GameView(working, civ).getMapUnitView(unit)
+                RoadToAutomation(civ).automateConnectRoad(unitView, emptySet())
+            }
+            "unit.swap" -> {
+                if (unit == null || unit.isDestroyed) return rejected("The unit is no longer there")
+                val destination = working.tileMap.getOrNull(intent.x, intent.y) ?: return rejected("The unit cannot swap there")
+                if (!unit.movement.canUnitSwapTo(destination)) return rejected("The unit cannot swap there")
+                unit.movement.swapMoveToTile(destination, keepEscorting = intent.flag)
+                if (unit.isExploring() || unit.isMoving()) unit.action = null
+            }
+            "unit.upgrade" -> {
+                if (unit == null || unit.isDestroyed) return rejected("The unit is no longer there")
+                if (intent.flag) {
+                    val baseUnitName = unit.baseUnit.name
+                    val plans = ArrayList<Pair<MapUnit, PossibleUpgrade>>()
+                    for (candidate in civ.units.getCivUnits().toList()) {
+                        if (candidate.isDestroyed || candidate.baseUnit.name != baseUnitName ||
+                            !candidate.hasMovement() || candidate.currentTile.getOwner() != civ || candidate.isEmbarked()) continue
+                        val possibleUpgrade = candidate.upgrade.getUpgradesOfKind(isSpecial = false)
+                            .firstOrNull { it.upgradedUnit.name == intent.name } ?: continue
+                        if (!candidate.upgrade.canPerformUpgrade(possibleUpgrade, isFree = false)) continue
+                        plans.add(candidate to possibleUpgrade)
+                    }
+                    if (plans.isEmpty()) return rejected("This upgrade is no longer available")
+                    if (civ.gold < plans.sumOf { it.second.goldCostOfUpgrade }) return rejected("This upgrade is no longer available")
+                    val requiredResources = HashMap<String, Int>()
+                    for ((_, possibleUpgrade) in plans)
+                        for ((resourceName, amount) in possibleUpgrade.newResourceRequirements)
+                            requiredResources[resourceName] = (requiredResources[resourceName] ?: 0) + amount
+                    val availableResources = civ.getCivResourcesByName()
+                    if (requiredResources.any { (resourceName, amount) -> (availableResources[resourceName] ?: 0) < amount })
+                        return rejected("This upgrade is no longer available")
+                    for ((candidate, possibleUpgrade) in plans)
+                        candidate.upgrade.performUpgrade(possibleUpgrade, isFree = false)
+                } else {
+                    val possibleUpgrade = unit.upgrade.getUpgradesOfKind(isSpecial = false)
+                        .firstOrNull { it.upgradedUnit.name == intent.name } ?: return rejected("This upgrade is no longer available")
+                    if (!unit.upgrade.canPerformUpgrade(possibleUpgrade, isFree = false))
+                        return rejected("This upgrade is no longer available")
+                    unit.upgrade.performUpgrade(possibleUpgrade, isFree = false)
+                }
+            }
+            "unit.promote" -> {
+                if (unit == null || unit.isDestroyed || !unit.hasMovement() || unit.attacksThisTurn != 0)
+                    return rejected("This promotion is no longer available")
+                if (intent.names.isEmpty() || intent.names.distinct().size != intent.names.size)
+                    return rejected("This promotion is no longer available")
+                for (name in intent.names) {
+                    val promotion = working.ruleset.unitPromotions[name] ?: return rejected("This promotion is no longer available")
+                    if (unit.promotions.getAvailablePromotions().none { it.name == name })
+                        return rejected("This promotion is no longer available")
+                    if (!promotion.hasUnique(UniqueType.FreePromotion) &&
+                        unit.promotions.XP < unit.promotions.xpForNextPromotion())
+                        return rejected("This promotion is no longer available")
+                    unit.promotions.addPromotion(name)
+                }
             }
             "city.purchase" -> {
                 val stat = Stat.entries.firstOrNull { it.name == intent.names.firstOrNull() }
@@ -180,5 +294,26 @@ object AuthoritativeTurnExecutor {
     }
 
     /** Actions whose callbacks complete synchronously and need no local picker or confirmation. */
-    val supportedUnitActions = setOf(UnitActionType.FoundCity, UnitActionType.Skip)
+    val supportedUnitActions = setOf(
+        UnitActionType.FoundCity,
+        UnitActionType.Skip,
+        UnitActionType.Sleep,
+        UnitActionType.SleepUntilHealed,
+        UnitActionType.Fortify,
+        UnitActionType.FortifyUntilHealed,
+        UnitActionType.Guard,
+        UnitActionType.StopMovement,
+        UnitActionType.StopExploration,
+        UnitActionType.StopAutomation,
+        UnitActionType.EscortFormation,
+        UnitActionType.StopEscortFormation,
+        UnitActionType.SetUp,
+        UnitActionType.Paradrop,
+        UnitActionType.AirSweep,
+        UnitActionType.Repair,
+        UnitActionType.Upgrade,
+        UnitActionType.Pillage,
+        UnitActionType.CreateImprovement,
+        UnitActionType.Transform
+    )
 }

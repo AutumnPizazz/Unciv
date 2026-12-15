@@ -1,5 +1,6 @@
 package com.unciv.logic.multiplayer
 
+import com.unciv.Constants
 import com.unciv.testing.BaseTestRunner
 import com.unciv.testing.TestGame
 import com.unciv.logic.civilization.diplomacy.DiplomacyManager
@@ -7,6 +8,8 @@ import com.unciv.logic.civilization.diplomacy.DiplomaticStatus
 import com.unciv.json.json
 import com.unciv.logic.GameInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -206,5 +209,167 @@ class AuthoritativeTurnExecutorTest {
         assertEquals("Vanguard", authoritative.instanceName)
         assertEquals(fixture.getTile(1, 0).position, authoritative.currentTile.position)
         assertEquals(fixture.getTile(0, 0).position, unit.currentTile.position)
+    }
+
+    @Test
+    fun promotionsUpgradesAndDisbandingExecuteOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val tile = fixture.getTile(0, 0)
+        val city = fixture.addCity(civ, tile)
+        val secondTile = fixture.getTile(1, 0)
+        city.expansion.takeOwnership(secondTile)
+        civ.tech.addTechnology("Construction", false)
+        civ.addGold(1000)
+        val targetName = "Composite Bowman"
+        val unit = fixture.addUnit("Archer", civ, tile)
+        val disbandCandidate = fixture.addUnit("Warrior", civ, secondTile)
+        unit.promotions.XP = 10
+        unit.currentMovement = unit.getMaxMovement().toFloat()
+
+        val promoted = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.promote", unitId = unit.id, names = arrayListOf("Accuracy I")
+        ))
+        assertTrue(promoted.reason, promoted.accepted)
+        val promotedUnit = promoted.gameInfo.getCivilization(civ.civID).units.getUnitById(unit.id)!!
+        assertTrue("Accuracy I" in promotedUnit.promotions.promotions)
+        assertTrue(unit.promotions.promotions.isEmpty())
+
+        val upgraded = AuthoritativeTurnExecutor.execute(promoted.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.upgrade", unitId = unit.id, name = targetName
+        ))
+        assertTrue(upgraded.reason, upgraded.accepted)
+        val upgradedUnit = upgraded.gameInfo.getCivilization(civ.civID).units.getUnitById(unit.id)!!
+        assertEquals(targetName, upgradedUnit.name)
+        assertEquals("Archer", unit.name)
+        assertTrue(upgraded.gameInfo.getCivilization(civ.civID).gold < 1000)
+
+        val upgradedAgain = AuthoritativeTurnExecutor.execute(upgraded.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.upgrade", unitId = unit.id, name = targetName
+        ))
+        assertFalse(upgradedAgain.accepted)
+
+        val disbanded = AuthoritativeTurnExecutor.execute(upgraded.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.disband", unitId = disbandCandidate.id
+        ))
+        assertTrue(disbanded.reason, disbanded.accepted)
+        assertNull(disbanded.gameInfo.getCivilization(civ.civID).units.getUnitById(disbandCandidate.id))
+        assertTrue(upgraded.gameInfo.getCivilization(civ.civID).units.getUnitById(disbandCandidate.id) != null)
+        assertFalse(disbandCandidate.isDestroyed)
+        assertTrue(upgraded.gameInfo.getCivilization(civ.civID).units.getUnitById(unit.id) != null)
+    }
+
+    @Test
+    fun allEligibleUnitsUpgradeTogetherAndInsufficientGoldRejectsTheWholeRequest() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val tile = fixture.getTile(0, 0)
+        val city = fixture.addCity(civ, tile)
+        val secondTile = fixture.getTile(1, 0)
+        city.expansion.takeOwnership(secondTile)
+        civ.tech.addTechnology("Construction", false)
+        val targetName = "Composite Bowman"
+        val first = fixture.addUnit("Archer", civ, tile)
+        val second = fixture.addUnit("Archer", civ, secondTile)
+        civ.addGold(1)
+
+        val rejected = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.upgrade", unitId = first.id, name = targetName, flag = true
+        ))
+        assertFalse(rejected.accepted)
+        assertEquals("Archer", rejected.gameInfo.getCivilization(civ.civID).units.getUnitById(first.id)!!.name)
+        assertEquals("Archer", rejected.gameInfo.getCivilization(civ.civID).units.getUnitById(second.id)!!.name)
+
+        civ.addGold(5000)
+        val upgraded = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.upgrade", unitId = first.id, name = targetName, flag = true
+        ))
+        assertTrue(upgraded.reason, upgraded.accepted)
+        assertEquals(targetName, upgraded.gameInfo.getCivilization(civ.civID).units.getUnitById(first.id)!!.name)
+        assertEquals(targetName, upgraded.gameInfo.getCivilization(civ.civID).units.getUnitById(second.id)!!.name)
+    }
+
+    @Test
+    fun workerImprovementsRoadConnectionsAndSwapsRunOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val city = fixture.addCity(civ, fixture.getTile(0, 0))
+        val workerTile = fixture.getTile(1, 0)
+        city.expansion.takeOwnership(workerTile)
+        civ.tech.addTechnology("Agriculture", false)
+        civ.tech.addTechnology("The Wheel", false)
+        val worker = fixture.addUnit("Worker", civ, workerTile)
+        worker.updateVisibleTiles()
+
+        val started = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.improvement", unitId = worker.id, name = "Farm"
+        ))
+        assertTrue(started.reason, started.accepted)
+        val startedWorker = started.gameInfo.getCivilization(civ.civID).units.getUnitById(worker.id)!!
+        assertEquals("Farm", startedWorker.currentTile.improvementInProgress)
+        assertNull(worker.currentTile.improvementInProgress)
+
+        val stopped = AuthoritativeTurnExecutor.execute(started.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.stopImprovement", unitId = worker.id
+        ))
+        assertTrue(stopped.reason, stopped.accepted)
+        val stoppedWorker = stopped.gameInfo.getCivilization(civ.civID).units.getUnitById(worker.id)!!
+        assertNull(stoppedWorker.currentTile.improvementInProgress)
+
+        val roadDestination = fixture.getTile(2, 0)
+        val road = AuthoritativeTurnExecutor.execute(stopped.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.road", unitId = worker.id, x = roadDestination.position.x, y = roadDestination.position.y
+        ))
+        assertTrue(road.reason, road.accepted)
+        val roadWorker = road.gameInfo.getCivilization(civ.civID).units.getUnitById(worker.id)!!
+        assertTrue(roadWorker.automated)
+        assertEquals(Constants.connectRoadAction, roadWorker.action)
+        assertEquals(roadDestination.position, roadWorker.automatedRoadConnectionDestination)
+        assertEquals("Road", roadWorker.currentTile.improvementInProgress)
+        assertFalse(worker.automated)
+        assertNull(worker.automatedRoadConnectionDestination)
+
+        val swapA = fixture.getTile(0, 1)
+        val swapB = swapA.neighbors.first { !it.isWater && !it.getUnits().any() }
+        val first = fixture.addUnit("Warrior", civ, swapA)
+        val second = fixture.addUnit("Warrior", civ, swapB)
+        first.updateVisibleTiles()
+        second.updateVisibleTiles()
+        val swapped = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.swap", unitId = first.id,
+            x = swapB.position.x, y = swapB.position.y, flag = true
+        ))
+        assertTrue(swapped.reason, swapped.accepted)
+        assertEquals(swapB.position,
+            swapped.gameInfo.getCivilization(civ.civID).units.getUnitById(first.id)!!.currentTile.position)
+        assertEquals(swapA.position,
+            swapped.gameInfo.getCivilization(civ.civID).units.getUnitById(second.id)!!.currentTile.position)
+        assertEquals(swapA.position, first.currentTile.position)
+        assertEquals(swapB.position, second.currentTile.position)
+    }
+
+    @Test
+    fun basicUnitFlagActionsAreAppliedByTheAuthority() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val unit = fixture.addUnit("Warrior", civ, fixture.getTile(0, 0))
+        val fortified = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = unit.id, name = "Fortify"
+        ))
+        assertTrue(fortified.reason, fortified.accepted)
+        assertEquals("Fortify",
+            fortified.gameInfo.getCivilization(civ.civID).units.getUnitById(unit.id)!!.action)
+        assertNull(unit.action)
+        val reset = AuthoritativeTurnExecutor.execute(fortified.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.resetAction", unitId = unit.id
+        ))
+        assertTrue(reset.reason, reset.accepted)
+        assertNull(reset.gameInfo.getCivilization(civ.civID).units.getUnitById(unit.id)!!.action)
+        assertEquals("Fortify",
+            fortified.gameInfo.getCivilization(civ.civID).units.getUnitById(unit.id)!!.action)
     }
 }

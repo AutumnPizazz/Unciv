@@ -146,10 +146,15 @@ class ConnectRoadOverlayButtonData(val unitView: MapUnitView, val tileView: Tile
 
     private fun connectRoadToTargetTile(worldMapHolder: WorldMapHolder, unitView: MapUnitView, tileView: TileView) {
         val worldScreen = worldMapHolder.worldScreen
-        if (!worldScreen.canChangeState) return
-        worldScreen.runAndRecordSimultaneousGameStateChange(UnitActionType.Automate) {
-            unitView.tryStartRoadConnection(tileView)
-            UnitAutomation.automateUnitMoves(unitView)
+        if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+            if (!worldScreen.canSubmitAuthoritativeIntent) return
+            if (!unitView.tryStartRoadConnection(tileView)) return
+        } else {
+            if (!worldScreen.canChangeState) return
+            worldScreen.runAndRecordSimultaneousGameStateChange(UnitActionType.Automate) {
+                unitView.tryStartRoadConnection(tileView)
+                UnitAutomation.automateUnitMoves(unitView)
+            }
         }
 
         SoundPlayer.play(UncivSound("wagon"))

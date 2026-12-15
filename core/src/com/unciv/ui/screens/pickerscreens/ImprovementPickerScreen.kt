@@ -58,15 +58,25 @@ class ImprovementPickerScreen(
 
     private fun accept(improvement: TileImprovement?, secondImprovement: TileImprovement? = null) {
         if (improvement == null || tileMarkedForCreatesOneImprovement) return
-        game.worldScreen!!.runAndRecordSimultaneousGameStateChange(UnitActionType.ConstructImprovement) {
+        val worldScreen = game.worldScreen!!
+        if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+            if (!worldScreen.canSubmitAuthoritativeIntent) return
             if (improvement.name == Constants.cancelImprovementOrder) {
-                unit.tryStopWorkingOnImprovement()
-                // no onAccept() - Worker can stay selected
-            } else {
-                if (improvement.name != tile.improvementInProgress) {
-                    unit.tryStartWorkingOnImprovement(improvement, secondImprovement)
+                if (!unit.tryStopWorkingOnImprovement()) return
+            } else if (improvement.name != tile.improvementInProgress) {
+                if (!unit.tryStartWorkingOnImprovement(improvement, secondImprovement)) return
+            }
+        } else {
+            worldScreen.runAndRecordSimultaneousGameStateChange(UnitActionType.ConstructImprovement) {
+                if (improvement.name == Constants.cancelImprovementOrder) {
+                    unit.tryStopWorkingOnImprovement()
+                    // no onAccept() - Worker can stay selected
+                } else {
+                    if (improvement.name != tile.improvementInProgress) {
+                        unit.tryStartWorkingOnImprovement(improvement, secondImprovement)
+                    }
+                    unit.tryResetAction() // this is to "wake up" the worker if it's sleeping
                 }
-                unit.tryResetAction() // this is to "wake up" the worker if it's sleeping
             }
         }
         if (improvement.name != Constants.cancelImprovementOrder) {

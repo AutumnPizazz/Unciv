@@ -69,14 +69,25 @@ class MapUnitView internal constructor(
     @Readonly fun canUpgradeTo(baseUnit: BaseUnit): Boolean = getPossibleUpgrades()
         .any { it.upgradedUnit == baseUnit && unit.upgrade.canPerformUpgrade(it, isFree = false) }
     /** Performs a regular upgrade to [baseUnit] if [canUpgradeTo] allows it
-     *  @return whether an upgrade was performed */
+     *  @return whether an upgrade was performed or submitted */
     fun tryUpgradeTo(baseUnit: BaseUnit): Boolean {
-        if (gameView.isAuthorityClient()) return false
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.upgrade", unitId = unit.id, name = baseUnit.name
+        ))
+        if (submitted != null) return submitted
         val upgrade = getPossibleUpgrades()
             .firstOrNull { it.upgradedUnit == baseUnit && unit.upgrade.canPerformUpgrade(it, isFree = false) }
             ?: return false
         unit.upgrade.performUpgrade(upgrade, isFree = false)
         return true
+    }
+    /** Queues an upgrade of every eligible unit of this unit's base type to [baseUnit] (authority mode only). */
+    fun tryUpgradeAllTo(baseUnit: BaseUnit): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.upgrade", unitId = unit.id, name = baseUnit.name, flag = true
+        ))
+        if (submitted != null) return submitted
+        return false
     }
     @Readonly fun getAvailablePromotions(): List<AvailablePromotion> = unit.promotions.getPromotionTreeCandidates()
     val numberOfPromotions: Int get() = unit.promotions.numberOfPromotions
@@ -191,19 +202,30 @@ class MapUnitView internal constructor(
 
     // Actions
     fun trySwapMoveToTile(tileView: TileView, keepEscorting: Boolean = false): Boolean {
-        if (gameView.isAuthorityClient()) return false
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.swap", unitId = unit.id,
+            x = tileView.position().x, y = tileView.position().y, flag = keepEscorting
+        ))
+        if (submitted != null) return submitted
         unit.movement.swapMoveToTile(tileView.unwrap(), keepEscorting)
         return true
     }
     /** Clears the improvement queue of the tile this unit stands on. */
     fun tryStopWorkingOnImprovement(): Boolean {
-        if (gameView.isAuthorityClient()) return false
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.stopImprovement", unitId = unit.id
+        ))
+        if (submitted != null) return submitted
         unit.getTile().stopWorkingOnImprovement()
         return true
     }
     /** Starts working on [improvement] on the tile this unit stands on, and queues [queuedImprovement] after it if given. */
     fun tryStartWorkingOnImprovement(improvement: TileImprovement, queuedImprovement: TileImprovement? = null): Boolean {
-        if (gameView.isAuthorityClient()) return false
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.improvement", unitId = unit.id, name = improvement.name,
+            names = if (queuedImprovement == null) arrayListOf() else arrayListOf(queuedImprovement.name)
+        ))
+        if (submitted != null) return submitted
         val tile = unit.getTile()
         tile.startWorkingOnImprovement(improvement, unit.civ, unit)
         if (queuedImprovement != null)
@@ -220,6 +242,14 @@ class MapUnitView internal constructor(
         if (gameView.isAuthorityClient()) return false
         unit.promotions.addPromotion(promotionName)
         return true
+    }
+    /** Adds a promotion path chosen in the promotion picker, consuming experience as needed. */
+    fun tryAddPromotions(promotionNames: List<String>): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.promote", unitId = unit.id, names = ArrayList(promotionNames)
+        ))
+        if (submitted != null) return submitted
+        return false
     }
     /** Remembers this unit's promotions as the default for new units of its type built in the city it stands in. */
     fun trySaveDefaultPromotions(): Boolean {
@@ -245,19 +275,29 @@ class MapUnitView internal constructor(
     }
     /** Starts an automated road connection from this unit's tile to [tileView] */
     fun tryStartRoadConnection(tileView: TileView): Boolean {
-        if (gameView.isAuthorityClient()) return false
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.road", unitId = unit.id,
+            x = tileView.position().x, y = tileView.position().y
+        ))
+        if (submitted != null) return submitted
         unit.automatedRoadConnectionDestination = tileView.position()
         unit.action = Constants.connectRoadAction
         unit.automated = true
         return true
     }
     fun tryDisband(): Boolean {
-        if (gameView.isAuthorityClient()) return false
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.disband", unitId = unit.id
+        ))
+        if (submitted != null) return submitted
         unit.disband()
         return true
     }
     fun tryResetAction(): Boolean {
-        if (gameView.isAuthorityClient()) return false
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = unit.owner, type = "unit.resetAction", unitId = unit.id
+        ))
+        if (submitted != null) return submitted
         unit.action = null
         return true
     }
@@ -267,11 +307,7 @@ class MapUnitView internal constructor(
         return true
     }
     /** Swaps places with the unit on [tileView] - check [canSwapTo] first */
-    fun trySwapMoveToTile(tileView: TileView): Boolean {
-        if (gameView.isAuthorityClient()) return false
-        unit.movement.swapMoveToTile(tileView.unwrap())
-        return true
-    }
+    fun trySwapMoveToTile(tileView: TileView): Boolean = trySwapMoveToTile(tileView, keepEscorting = false)
     /** Performs the unit's pending action (moving, automation, etc.) if it has one */
     fun tryDoAction(): Boolean {
         if (gameView.isAuthorityClient()) return false

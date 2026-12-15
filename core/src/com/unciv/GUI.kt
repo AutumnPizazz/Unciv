@@ -37,6 +37,13 @@ object GUI {
 
     @Readonly fun isAllowedChangeState(): Boolean = UncivGame.Current.worldScreen!!.canChangeState
 
+    /** True when the local client may directly change state or may submit an authoritative turn intent. */
+    @Readonly fun isAllowedChangeStateOrAuthority(): Boolean {
+        if (!isWorldLoaded()) return false
+        val worldScreen = UncivGame.Current.worldScreen!!
+        return worldScreen.canChangeState || worldScreen.canSubmitAuthoritativeIntent
+    }
+
     @Readonly fun getWorldScreen(): WorldScreen = UncivGame.Current.worldScreen!!
 
     @Readonly fun getWorldScreenIfActive(): WorldScreen? = UncivGame.Current.getWorldScreenIfActive()

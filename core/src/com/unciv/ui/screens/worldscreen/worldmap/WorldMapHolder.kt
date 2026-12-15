@@ -275,6 +275,11 @@ class WorldMapHolder(
     private fun onTileRightClicked(unitView: MapUnitView, tileView: TileView) {
         if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
             if (!worldScreen.canSubmitAuthoritativeIntent) return
+            if (worldScreen.bottomUnitTable.selectedUnitIsSwapping) {
+                if (unitView.canSwapTo(tileView)) swapMoveUnitToTargetTile(unitView, tileView)
+                return
+            }
+            if (unitView.getTile() == tileView) return
             val target = tileView.position()
             val attack = unitView.getAttackableEnemies().any { it.getTileToAttack() == tileView }
             if (attack) worldScreen.submitAuthoritativeIntent(TurnIntent(
@@ -533,6 +538,16 @@ class WorldMapHolder(
     }
 
     internal fun swapMoveUnitToTargetTile(selectedUnitView: MapUnitView, targetTileView: TileView) {
+        if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+            if (!worldScreen.canSubmitAuthoritativeIntent) return
+            if (!selectedUnitView.trySwapMoveToTile(targetTileView, keepEscorting = true)) return
+            markUnitMoveTutorialComplete(selectedUnitView)
+            SoundPlayer.play(UncivSound.Swap)
+            worldScreen.bottomUnitTable.selectedUnitIsSwapping = false
+            removeUnitActionOverlay()
+            worldScreen.shouldUpdate = true
+            return
+        }
         // An escorted swap moves a pair of units, so its result cannot be re-derived from the recorded
         // swap alone - replaying the movement rules could turn the swap into a plain move or move only
         // half of the pair. Record the resulting state first, exactly like a normal move does.
@@ -592,6 +607,12 @@ class WorldMapHolder(
                 val turnsToGetThere = unitsWhoCanMoveThere.values.maxOrNull()!!
 
                 if (UncivGame.Current.settings.singleTapMove && turnsToGetThere == 1) {
+                    if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+                        if (unitsWhoCanMoveThere.size == 1) moveUnitToTargetTile(unitsWhoCanMoveThere.keys.toList(), tileView)
+                        else addTileOverlays(tileView, MoveHereOverlayButtonData(unitsWhoCanMoveThere, tileView))
+                        worldScreen.shouldUpdate = true
+                        return@launchOnGLThread
+                    }
                     // Pathfinding ran in the background. The player may have submitted the turn since then.
                     if (!worldScreen.canChangeState) return@launchOnGLThread
                     val targetPosition = tileView.position()

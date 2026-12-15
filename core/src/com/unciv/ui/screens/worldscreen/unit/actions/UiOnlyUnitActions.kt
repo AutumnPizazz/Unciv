@@ -41,8 +41,9 @@ object UiOnlyUnitActions {
         return UiUnitAction(UiUnitActionType.DisbandUnit,
             confirmation = UnitActionConfirmation(question, "Disband unit"),
             action = {
+                val authoritative = UncivGame.Current.worldScreen?.gameInfo?.isAuthoritativeTurnsClient() == true
                 unit.tryDisband()
-                unit.civ().getCiv().updateStatsForNextTurn() // less upkeep!
+                if (!authoritative) unit.civ().getCiv().updateStatsForNextTurn() // less upkeep!
             }.takeIf { unit.hasMovement() }
         )
     }
@@ -52,7 +53,8 @@ object UiOnlyUnitActions {
         // promotion does not consume movement points, but is not allowed if a unit has exhausted its movement or has attacked
         return UiUnitAction(UiUnitActionType.Promote,
             action = {
-                if (UncivGame.Current.settings.automaticPromotions == GameSettings.AutomaticPromotions.ForAllUnits) {
+                val authoritative = UncivGame.Current.worldScreen?.gameInfo?.isAuthoritativeTurnsClient() == true
+                if (!authoritative && UncivGame.Current.settings.automaticPromotions == GameSettings.AutomaticPromotions.ForAllUnits) {
                     NextTurnAutomation.applyPromotions(unit)
                 } else {
                     UncivGame.Current.pushScreen { PromotionPickerScreen(unit) }

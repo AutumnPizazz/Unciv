@@ -49,6 +49,15 @@ class UnitActionsTable(val worldScreen: WorldScreen) : Table() {
         private const val maxSinglePageButtons = 5
         /** Padding between and to the left of the Buttons */
         private const val padBetweenButtons = 2f
+        /** UI-only unit actions that only open pickers/toggle modes or submit a supported unit intent. */
+        private val authoritativeUiOnlyActions = setOf(
+            UiUnitActionType.ConstructImprovement,
+            UiUnitActionType.ConnectRoad,
+            UiUnitActionType.Promote,
+            UiUnitActionType.ShowUnitDestination,
+            UiUnitActionType.SwapUnits,
+            UiUnitActionType.DisbandUnit
+        )
     }
 
     init {
@@ -91,8 +100,13 @@ class UnitActionsTable(val worldScreen: WorldScreen) : Table() {
         val sortedUnitActions = UiUnitActions.getUnitActions(unit).sortedByDescending { it.useFrequency }
         // Distribute sequentially into the buckets
         for (unitAction in sortedUnitActions) {
-            if (worldScreen.gameInfo.isAuthoritativeTurnsClient() &&
-                unitAction.unitAction?.type !in AuthoritativeTurnExecutor.supportedUnitActions) continue
+            if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+                val backedAction = unitAction.unitAction
+                val supported = if (backedAction != null)
+                    backedAction.type in AuthoritativeTurnExecutor.supportedUnitActions
+                else unitAction.uiType in authoritativeUiOnlyActions
+                if (!supported) continue
+            }
             var actionPage = UiUnitActions.getActionDefaultPage(unit, unitAction.uiType)
             while (actionPage < maxAllowedPages && freeSlotsOnPage(actionPage) <= 0)
                 actionPage++
@@ -217,9 +231,14 @@ class UnitActionsTable(val worldScreen: WorldScreen) : Table() {
 
     private fun invokeAction(unitAction: UiUnitAction, unit: MapUnitView) {
         if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
-            val action = unitAction.unitAction ?: return
-            if (worldScreen.canSubmitAuthoritativeIntent && action.type in AuthoritativeTurnExecutor.supportedUnitActions)
-                unit.tryInvokeUnitAction(action.type, action.id)
+            if (!worldScreen.canSubmitAuthoritativeIntent) return
+            val action = unitAction.unitAction
+            if (action != null) {
+                if (action.type in AuthoritativeTurnExecutor.supportedUnitActions)
+                    unit.tryInvokeUnitAction(action.type, action.id)
+            } else if (unitAction.uiType in authoritativeUiOnlyActions) {
+                unitAction.action?.invoke()
+            }
             return
         }
         val actionType = unitAction.unitAction?.type ?: when (unitAction.uiType) {
