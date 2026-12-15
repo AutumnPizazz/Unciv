@@ -275,7 +275,30 @@ class WorldScreen(
                         if (replacing) return@withGLContext
                         if (update.canSettleLocally) authoritativeWake.trySend(Unit)
                     }
-                    if (replacing || pendingAuthoritativeReplacement != null) return@run
+                    if (replacing) return@run
+                    if (pendingAuthoritativeReplacement != null) {
+                        var replacedNow = false
+                        while (isActive && pendingAuthoritativeReplacement != null && game.worldScreen === this@WorldScreen) {
+                            withGLContext {
+                                val replacement = pendingAuthoritativeReplacement ?: return@withGLContext
+                                val currentScreen = game.screen
+                                val screenRestoreFactory = (currentScreen as? AuthoritativeRestorableScreen)
+                                    ?.createAuthoritativeRestore()
+                                if (currentScreen === this@WorldScreen && !hasOpenPopups() || screenRestoreFactory != null) {
+                                    pendingAuthoritativeReplacement = null
+                                    val failures = pendingAuthorityFailures.toList()
+                                    pendingAuthorityFailures = emptyList()
+                                    replacement.isUpToDate = true
+                                    startNewScreenJob(replacement, autoPlay, authorityFailures = failures,
+                                        screenRestoreFactory = screenRestoreFactory)
+                                    replacedNow = true
+                                }
+                            }
+                            if (replacedNow) break
+                            delay(250)
+                        }
+                        if (replacedNow || game.worldScreen !== this@WorldScreen) return@run
+                    }
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
