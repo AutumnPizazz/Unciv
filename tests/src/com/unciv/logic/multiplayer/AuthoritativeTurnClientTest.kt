@@ -1,6 +1,7 @@
 package com.unciv.logic.multiplayer
 
 import com.badlogic.gdx.files.FileHandle
+import com.unciv.logic.civilization.diplomacy.DiplomacyManager
 import com.unciv.testing.BaseTestRunner
 import com.unciv.testing.TestGame
 import com.unciv.view.GameView
@@ -10,6 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import com.unciv.UncivGame
 import com.unciv.logic.UncivShowableException
+import com.unciv.logic.trade.Trade
+import com.unciv.logic.trade.TradeOffer
+import com.unciv.logic.trade.TradeOfferType
+import com.unciv.logic.trade.TradeRequest
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -300,6 +305,39 @@ class AuthoritativeTurnClientTest {
         assertFalse(bomber.isDestroyed)
         assertFalse(bomber.promotions.promotions.contains("Accuracy I"))
         assertTrue(city.unitShouldUseSavedPromotion.isEmpty())
+    }
+
+    @Test
+    fun tradeOffersAreSubmittedWithoutMutatingConfirmedState() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val egypt = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        rome.diplomacy[egypt.civID] = DiplomacyManager(rome, egypt.civID).apply { diplomaticStatus = com.unciv.logic.civilization.diplomacy.DiplomaticStatus.Peace }
+        egypt.diplomacy[rome.civID] = DiplomacyManager(egypt, rome.civID).apply { diplomaticStatus = com.unciv.logic.civilization.diplomacy.DiplomaticStatus.Peace }
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        val received = ArrayList<TurnIntent>()
+        fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
+        val view = GameView(fixture.gameInfo, rome)
+        val tradeView = view.civView.getTradeView(view.getForeignCivView(egypt))
+        tradeView.ourStagedOffers().add(TradeOffer(
+            com.unciv.Constants.flatGold, TradeOfferType.Gold, 25, fixture.gameInfo.speed
+        ))
+        assertTrue(tradeView.tryProposeStagedTrade())
+        assertEquals("trade.propose", received.last().type)
+        assertEquals(egypt.civID, received.last().name)
+        assertTrue(received.last().trade != null)
+        assertTrue(egypt.tradeRequests.isEmpty())
+        val pendingTrade = Trade().apply {
+            theirOffers.add(TradeOffer(
+                com.unciv.Constants.flatGold, TradeOfferType.Gold, 5, fixture.gameInfo.speed
+            ))
+        }
+        val request = TradeRequest(rome.civID, pendingTrade)
+        egypt.tradeRequests.add(request)
+        assertTrue(tradeView.tryRetractOffer())
+        assertEquals("trade.retract", received.last().type)
+        assertEquals(egypt.civID, received.last().name)
+        assertEquals(1, egypt.tradeRequests.size)
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.unciv.view
 
 import com.unciv.UncivGame
 import com.unciv.logic.civilization.Civilization
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.logic.multiplayer.SimultaneousTurnStateAction
 import com.unciv.logic.trade.Trade
 import com.unciv.logic.trade.TradeLogic
@@ -40,6 +41,11 @@ class TradeView(private val civ: Civilization, private val otherCiv: Civilizatio
     // Actions - proposing
     fun tryProposeStagedTrade(): Boolean {
         if (tradeLogic.currentTrade.ourOffers.isEmpty() && tradeLogic.currentTrade.theirOffers.isEmpty()) return false
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = civ.civID, type = "trade.propose", name = otherCiv.civID,
+            trade = tradeLogic.currentTrade.reverse()
+        ))
+        if (submitted != null) return submitted
         runSimultaneousTradeChange {
             otherCiv.tradeRequests.add(TradeRequest(civ.civID, tradeLogic.currentTrade.reverse()))
             civ.cache.updateCivResources()
@@ -49,6 +55,10 @@ class TradeView(private val civ: Civilization, private val otherCiv: Civilizatio
 
     fun tryRetractOffer(): Boolean {
         if (!hasPendingOfferFromUs()) return false
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = civ.civID, type = "trade.retract", name = otherCiv.civID
+        ))
+        if (submitted != null) return submitted
         runSimultaneousTradeChange {
             otherCiv.tradeRequests.removeAll { it.requestingCiv == civ.civID }
             civ.cache.updateCivResources()

@@ -3,6 +3,7 @@ package com.unciv.ui.screens.pickerscreens
 import com.unciv.UncivGame
 import com.unciv.logic.civilization.Civilization
 import com.unciv.logic.multiplayer.SimultaneousTurnStateAction
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.models.UncivSound
 import com.unciv.models.ruleset.unit.BaseUnit
 import com.unciv.models.translations.tr
@@ -13,9 +14,12 @@ import com.unciv.ui.components.input.keyShortcuts
 import com.unciv.ui.components.input.onActivation
 import com.unciv.ui.components.input.onClick
 import com.unciv.ui.components.input.onDoubleClick
+import com.unciv.ui.popups.hasOpenPopups
+import com.unciv.ui.screens.basescreen.BaseScreen
+import com.unciv.ui.screens.worldscreen.AuthoritativeRestorableScreen
 import com.unciv.ui.screens.worldscreen.WorldScreen
 
-class GreatPersonPickerScreen(val worldScreen: WorldScreen, val civInfo: Civilization) : PickerScreen() {
+class GreatPersonPickerScreen(val worldScreen: WorldScreen, val civInfo: Civilization) : PickerScreen(), AuthoritativeRestorableScreen {
     private var theChosenOne: BaseUnit? = null
 
     init {
@@ -57,6 +61,15 @@ class GreatPersonPickerScreen(val worldScreen: WorldScreen, val civInfo: Civiliz
         descriptionLabel.keyShortcuts.add(KeyboardBinding.Civilopedia)
     }
 
+    override fun createAuthoritativeRestore(): ((WorldScreen) -> BaseScreen?)? {
+        if (hasOpenPopups()) return null
+        val civId = civInfo.civID
+        return { newWorldScreen ->
+            val newCiv = newWorldScreen.gameInfo.getCivilizationOrNull(civId)
+            if (newCiv == null) null else GreatPersonPickerScreen(newWorldScreen, newCiv)
+        }
+    }
+
     private fun confirmAction() {
         val chosenUnit = theChosenOne ?: return
         val currentOptions = civInfo.greatPeople.getFreeGreatPersonOptions()
@@ -71,6 +84,14 @@ class GreatPersonPickerScreen(val worldScreen: WorldScreen, val civInfo: Civiliz
                 // Reopening rebuilds buttons if the set of available choices changed.
                 allowClose()
             }
+            return
+        }
+        if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+            if (!worldScreen.canSubmitAuthoritativeIntent) return
+            if (!worldScreen.submitAuthoritativeIntent(TurnIntent(
+                    civId = civInfo.civID, type = "civ.chooseGreatPerson", name = chosenUnit.name))) return
+            worldScreen.deferFreeGreatPersonPicker = false
+            UncivGame.Current.popScreen()
             return
         }
         // Record the placement itself; wrapping the button would only capture the picker opening.

@@ -15,6 +15,7 @@ import com.unciv.logic.civilization.diplomacy.DiplomacyManager
 import com.unciv.logic.civilization.diplomacy.DiplomaticStatus
 import com.unciv.logic.civilization.diplomacy.RelationshipLevel
 import com.unciv.logic.multiplayer.SimultaneousTurnStateAction
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.logic.trade.Trade
 import com.unciv.models.translations.tr
 import com.unciv.ui.audio.MusicMood
@@ -34,9 +35,12 @@ import com.unciv.ui.components.input.onClick
 import com.unciv.ui.components.tilegroups.citybutton.InfluenceTable
 import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.popups.ConfirmPopup
+import com.unciv.ui.popups.hasOpenPopups
 import com.unciv.ui.screens.basescreen.BaseScreen
 import com.unciv.ui.screens.basescreen.RecreateOnResize
 import com.unciv.view.CivView
+import com.unciv.ui.screens.worldscreen.AuthoritativeRestorableScreen
+import com.unciv.ui.screens.worldscreen.WorldScreen
 import com.unciv.view.ForeignCivView
 import kotlin.math.floor
 import com.unciv.ui.components.widgets.AutoScrollPane as ScrollPane
@@ -54,7 +58,7 @@ class DiplomacyScreen(
     private val selectCivView: ForeignCivView? = null,
     private val selectTrade: Trade? = null,
     private val showTrade: Boolean = selectTrade != null
-): BaseScreen(), RecreateOnResize {
+): BaseScreen(), RecreateOnResize, AuthoritativeRestorableScreen {
     companion object {
         private const val nationIconSize = 100f
         private const val nationIconPad = 10f
@@ -84,7 +88,45 @@ class DiplomacyScreen(
 
     private val closeButton = getCloseButton(closeButtonSize) { game.popScreen() }
 
-    internal fun isNotPlayersTurn() = !GUI.isAllowedChangeState()
+    internal fun isNotPlayersTurn() = !GUI.isAllowedChangeStateOrAuthority()
+
+    internal fun tryDiplomacyIntent(
+        type: String,
+        otherCiv: Civilization,
+        extraName: String = "",
+        x: Int = 0,
+        y: Int = 0,
+        index: Int = -1,
+        flag: Boolean = false
+    ): Boolean {
+        val worldScreen = UncivGame.Current.worldScreen ?: return false
+        if (!worldScreen.gameInfo.isAuthoritativeTurnsClient()) return false
+        if (!worldScreen.canSubmitAuthoritativeIntent) return false
+        return worldScreen.submitAuthoritativeIntent(TurnIntent(
+            civId = viewingCiv.civID, type = type, name = otherCiv.civID,
+            names = if (extraName.isEmpty()) arrayListOf() else arrayListOf(extraName),
+            x = x, y = y, index = index, flag = flag
+        ))
+    }
+
+    override fun createAuthoritativeRestore(): ((WorldScreen) -> BaseScreen?)? {
+        if (hasOpenPopups()) return null
+        val viewingCivId = viewingCiv.civID
+        val selectedCivId = selectCiv?.civID
+        val trade = selectTrade?.clone()
+        val showTrade = showTrade
+        return { newWorldScreen ->
+            val newViewingCiv = newWorldScreen.gameInfo.getCivilizationOrNull(viewingCivId)
+            if (newViewingCiv == null) null
+            else {
+                val gameView = newWorldScreen.selectedGameView
+                val selected = selectedCivId?.let { id ->
+                    newWorldScreen.gameInfo.getCivilizationOrNull(id)?.let { gameView.getForeignCivView(it) }
+                }
+                DiplomacyScreen(gameView.getCivView(newViewingCiv), selected, trade, showTrade)
+            }
+        }
+    }
 
     init {
         // In cramped conditions, start the left side with enough width for nation icon and padding, but allow it to get squeezed until just the icon fits.
@@ -326,11 +368,15 @@ class DiplomacyScreen(
         }
         declareWarButton.onClick {
             ConfirmPopup(this, getDeclareWarButtonText(otherCiv), "Declare war") {
-                UncivGame.Current.worldScreen?.runAndRecordSimultaneousGameStateChange(
-                    SimultaneousTurnStateAction.Diplomacy
-                ) {
-                    diplomacyManager.declareWar()
-                } ?: diplomacyManager.declareWar()
+                if (viewingCiv.gameInfo.isAuthoritativeTurnsClient()) {
+                    tryDiplomacyIntent("diplomacy.declareWar", otherCiv)
+                } else {
+                    UncivGame.Current.worldScreen?.runAndRecordSimultaneousGameStateChange(
+                        SimultaneousTurnStateAction.Diplomacy
+                    ) {
+                        diplomacyManager.declareWar()
+                    } ?: diplomacyManager.declareWar()
+                }
                 setRightSideFlavorText(otherCiv, otherCiv.nation.attacked, "Very well.")
                 updateLeftSideTable(otherCiv)
                 val music = UncivGame.Current.musicController

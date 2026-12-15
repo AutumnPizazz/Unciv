@@ -152,7 +152,9 @@ class MajorCivDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
         val denounceButton = "Denounce ([30] turns)".toTextButton()
         denounceButton.onClick {
             ConfirmPopup(diplomacyScreen, "Denounce [${otherCiv.civName}]?", "Denounce ([30] turns)") {
-                runSimultaneousDiplomacyChange { diplomacyManager.denounce() }
+                if (viewingCiv.gameInfo.isAuthoritativeTurnsClient())
+                    diplomacyScreen.tryDiplomacyIntent("diplomacy.denounce", otherCiv)
+                else runSimultaneousDiplomacyChange { diplomacyManager.denounce() }
                 diplomacyScreen.updateLeftSideTable(otherCiv)
                 diplomacyScreen.setRightSideFlavorText(
                     otherCiv,
@@ -172,7 +174,9 @@ class MajorCivDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
         val declareFriendshipButton =
             "Offer Declaration of Friendship ([${viewingCiv.gameInfo.speed.dealDuration}] turns)".toTextButton()
         declareFriendshipButton.onClick {
-            runSimultaneousDiplomacyChange {
+            if (viewingCiv.gameInfo.isAuthoritativeTurnsClient())
+                diplomacyScreen.tryDiplomacyIntent("diplomacy.friendship", otherCiv)
+            else runSimultaneousDiplomacyChange {
                 otherCiv.popupAlerts.add(
                     PopupAlert(
                         AlertType.DeclarationOfFriendship,
@@ -260,7 +264,9 @@ class MajorCivDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
                 button.disable()
             } else {
                 button.onClick {
-                    runSimultaneousDiplomacyChange {
+                    if (viewingCiv.gameInfo.isAuthoritativeTurnsClient())
+                        diplomacyScreen.tryDiplomacyIntent("diplomacy.demand", otherCiv, extraName = demand.name)
+                    else runSimultaneousDiplomacyChange {
                         otherCiv.popupAlerts.add(PopupAlert(demand.demandAlert, viewingCiv.civID))
                     }
                     button.disable()

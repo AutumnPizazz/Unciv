@@ -8,7 +8,12 @@ import com.unciv.logic.civilization.diplomacy.DiplomaticStatus
 import com.unciv.json.json
 import com.unciv.logic.GameInfo
 import com.unciv.logic.city.CityFocus
+import com.unciv.logic.civilization.AlertType
+import com.unciv.logic.trade.Trade
+import com.unciv.logic.trade.TradeOffer
+import com.unciv.logic.trade.TradeOfferType
 import com.unciv.models.SpyAction
+import com.unciv.models.ruleset.Speed
 import com.unciv.models.ruleset.PerpetualConstruction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -668,6 +673,104 @@ class AuthoritativeTurnExecutorTest {
         assertEquals(true, promotedCity.unitShouldUseSavedPromotion["Archer"])
         assertTrue(promotedCity.unitToPromotions.getValue("Archer").promotions.contains("Accuracy I"))
         assertTrue(city.unitShouldUseSavedPromotion.isEmpty())
+    }
+
+
+    @Test
+    fun greatPersonSelectionAndUnitHurryActionsExecuteOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        fixture.addCity(civ, fixture.getTile(0, 0))
+        civ.greatPeople.freeGreatPeople = 1
+        val option = civ.greatPeople.getFreeGreatPersonOptions().first()
+        val unitsBefore = civ.units.getCivUnitsSize()
+        val chosen = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "civ.chooseGreatPerson", name = option.name
+        ))
+        assertTrue(chosen.reason, chosen.accepted)
+        val chosenCiv = chosen.gameInfo.getCivilization(civ.civID)
+        assertEquals(0, chosenCiv.greatPeople.freeGreatPeople)
+        assertEquals(unitsBefore + 1, chosenCiv.units.getCivUnitsSize())
+        assertEquals(1, civ.greatPeople.freeGreatPeople)
+
+        val scientistFixture = TestGame().apply { makeHexagonalMap(4) }
+        val scientistCiv = scientistFixture.addCiv(scientistFixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        scientistCiv.playerId = "player-a"
+        scientistFixture.addCity(scientistCiv, scientistFixture.getTile(0, 0))
+        scientistCiv.tech.techsToResearch.add("Pottery")
+        scientistCiv.tech.updateResearchProgress()
+        val scientist = scientistFixture.addUnit("Great Scientist", scientistCiv, scientistFixture.getTile(0, 0))
+        val hurried = AuthoritativeTurnExecutor.execute(scientistFixture.gameInfo, "player-a", TurnIntent(
+            civId = scientistCiv.civID, type = "unit.action", unitId = scientist.id, name = "HurryResearch"
+        ))
+        assertTrue(hurried.reason, hurried.accepted)
+        assertNull(hurried.gameInfo.getCivilization(scientistCiv.civID).units.getUnitById(scientist.id))
+        assertFalse(scientist.isDestroyed)
+    }
+
+
+    @Test
+    fun diplomacyAndTradeExecuteOnTheAuthorityCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val egypt = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        rome.playerId = "Rome"
+        egypt.playerId = "Egypt"
+        rome.diplomacy[egypt.civID] = DiplomacyManager(rome, egypt.civID).apply { diplomaticStatus = DiplomaticStatus.Peace }
+        egypt.diplomacy[rome.civID] = DiplomacyManager(egypt, rome.civID).apply { diplomaticStatus = DiplomaticStatus.Peace }
+        fixture.addCity(rome, fixture.getTile(0, 0))
+        fixture.addCity(egypt, fixture.getTile(2, 0))
+        rome.addGold(1000)
+
+        val friendship = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "diplomacy.friendship", name = egypt.civID
+        ))
+        assertTrue(friendship.reason, friendship.accepted)
+        assertTrue(friendship.gameInfo.getCivilization(egypt.civID).popupAlerts
+            .any { it.type == AlertType.DeclarationOfFriendship && it.value == rome.civID })
+        assertTrue(egypt.popupAlerts.none { it.type == AlertType.DeclarationOfFriendship && it.value == rome.civID })
+
+        val speed = fixture.gameInfo.speed
+        val trade = Trade().apply {
+            theirOffers.add(TradeOffer(Constants.flatGold, TradeOfferType.Gold, 100, speed))
+        }
+        val proposed = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "trade.propose", name = egypt.civID, trade = trade.clone()
+        ))
+        assertTrue(proposed.reason, proposed.accepted)
+        assertTrue(proposed.gameInfo.getCivilization(egypt.civID).tradeRequests
+            .any { it.requestingCiv == rome.civID })
+        assertTrue(egypt.tradeRequests.isEmpty())
+        assertTrue(rome.gold == 1000)
+
+        val accepted = AuthoritativeTurnExecutor.execute(proposed.gameInfo, "Egypt", TurnIntent(
+            civId = egypt.civID, type = "trade.accept", name = rome.civID, trade = trade.clone()
+        ))
+        assertTrue(accepted.reason, accepted.accepted)
+        assertEquals(900, accepted.gameInfo.getCivilization(rome.civID).gold)
+        assertEquals(100, accepted.gameInfo.getCivilization(egypt.civID).gold)
+        assertTrue(accepted.gameInfo.getCivilization(egypt.civID).tradeRequests.isEmpty())
+        assertEquals(1000, rome.gold)
+        assertEquals(0, egypt.gold)
+
+        val retracted = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "trade.propose", name = egypt.civID, trade = trade.clone()
+        ))
+        assertTrue(retracted.accepted)
+        val retract = AuthoritativeTurnExecutor.execute(retracted.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "trade.retract", name = egypt.civID
+        ))
+        assertTrue(retract.reason, retract.accepted)
+        assertTrue(retract.gameInfo.getCivilization(egypt.civID).tradeRequests.isEmpty())
+
+        val war = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "diplomacy.declareWar", name = egypt.civID
+        ))
+        assertTrue(war.reason, war.accepted)
+        assertTrue(war.gameInfo.getCivilization(rome.civID).isAtWarWith(
+            war.gameInfo.getCivilization(egypt.civID)))
+        assertFalse(rome.isAtWarWith(egypt))
     }
 
 }

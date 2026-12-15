@@ -18,8 +18,20 @@ import com.unciv.logic.map.mapunit.MapUnit
 import com.unciv.logic.map.mapunit.PossibleUpgrade
 import com.unciv.logic.map.mapunit.actions.UnitActions
 import com.unciv.logic.map.mapunit.movement.UnitMovement
+import com.unciv.logic.civilization.AlertType
+import com.unciv.logic.civilization.NotificationCategory
+import com.unciv.logic.civilization.NotificationIcon
+import com.unciv.logic.civilization.PopupAlert
+import com.unciv.logic.civilization.diplomacy.Demand
+import com.unciv.logic.civilization.diplomacy.DiplomacyFlags
 import com.unciv.logic.map.tile.RoadStatus
 import com.unciv.logic.map.tile.Tile
+import com.unciv.logic.trade.Trade
+import com.unciv.logic.trade.TradeEvaluation
+import com.unciv.logic.trade.TradeLogic
+import com.unciv.logic.trade.TradeOffer
+import com.unciv.logic.trade.TradeOfferType
+import com.unciv.logic.trade.TradeRequest
 import com.unciv.models.SpyAction
 import com.unciv.models.UnitActionType
 import com.unciv.models.ruleset.Building
@@ -27,6 +39,7 @@ import com.unciv.models.ruleset.Building.BuildingType
 import com.unciv.models.ruleset.IConstruction
 import com.unciv.models.ruleset.INonPerpetualConstruction
 import com.unciv.models.ruleset.PerpetualConstruction
+import com.unciv.models.ruleset.tile.ResourceType
 import com.unciv.models.ruleset.unique.GameContext
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.stats.Stat
@@ -46,7 +59,8 @@ data class TurnIntent(
     val index: Int = -1,
     val flag: Boolean = false,
     val names: ArrayList<String> = ArrayList(),
-    val unitIds: ArrayList<Int> = ArrayList()
+    val unitIds: ArrayList<Int> = ArrayList(),
+    val trade: Trade? = null
 )
 
 /** Only the service supplies playerId and sequence; neither is trusted from an intent. */
@@ -274,6 +288,170 @@ object AuthoritativeTurnExecutor {
                 if (saveCity != null) {
                     saveCity.unitShouldUseSavedPromotion[unit.baseUnit.name] = true
                     saveCity.unitToPromotions[unit.baseUnit.name] = unit.promotions
+                }
+            }
+            "diplomacy.declareWar" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This civilization is no longer available")
+                val manager = civ.getDiplomacyManager(otherCiv) ?: return rejected("This civilization is no longer available")
+                if (!manager.canDeclareWar() ||
+                    working.ruleset.modOptions.hasUnique(UniqueType.DiplomaticRelationshipsCannotChange))
+                    return rejected("This diplomacy action is no longer available")
+                manager.declareWar()
+            }
+            "diplomacy.denounce" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This civilization is no longer available")
+                val manager = civ.getDiplomacyManager(otherCiv) ?: return rejected("This civilization is no longer available")
+                if (civ.isAtWarWith(otherCiv) || manager.hasFlag(DiplomacyFlags.Denunciation) ||
+                    manager.hasFlag(DiplomacyFlags.DeclarationOfFriendship))
+                    return rejected("This diplomacy action is no longer available")
+                manager.denounce()
+            }
+            "diplomacy.friendship" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This civilization is no longer available")
+                val manager = civ.getDiplomacyManager(otherCiv) ?: return rejected("This civilization is no longer available")
+                if (!otherCiv.isMajorCiv || civ.isAtWarWith(otherCiv) ||
+                    manager.hasFlag(DiplomacyFlags.DeclarationOfFriendship) ||
+                    otherCiv.popupAlerts.any { it.type == AlertType.DeclarationOfFriendship && it.value == civ.civID })
+                    return rejected("This diplomacy action is no longer available")
+                otherCiv.popupAlerts.add(PopupAlert(AlertType.DeclarationOfFriendship, civ.civID))
+            }
+            "diplomacy.demand" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This civilization is no longer available")
+                val demand = Demand.entries.firstOrNull { it.name == intent.names.firstOrNull() }
+                    ?: return rejected("This diplomacy action is no longer available")
+                val manager = civ.getDiplomacyManager(otherCiv) ?: return rejected("This civilization is no longer available")
+                if (!demand.show(civ) || manager.hasFlag(demand.agreedToDemand) ||
+                    otherCiv.popupAlerts.any { it.type == demand.demandAlert && it.value == civ.civID })
+                    return rejected("This diplomacy action is no longer available")
+                otherCiv.popupAlerts.add(PopupAlert(demand.demandAlert, civ.civID))
+            }
+            "diplomacy.protection" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This city-state is no longer available")
+                if (!otherCiv.isCityState) return rejected("This city-state is no longer available")
+                if (intent.flag) {
+                    if (!otherCiv.cityStateFunctions.otherCivCanPledgeProtection(civ))
+                        return rejected("This diplomacy action is no longer available")
+                    otherCiv.cityStateFunctions.addProtectorCiv(civ)
+                } else {
+                    if (!otherCiv.cityStateFunctions.otherCivCanWithdrawProtection(civ))
+                        return rejected("This diplomacy action is no longer available")
+                    otherCiv.cityStateFunctions.removeProtectorCiv(civ)
+                }
+            }
+            "diplomacy.giftGold" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This city-state is no longer available")
+                if (!otherCiv.isCityState || civ.isAtWarWith(otherCiv) || intent.index !in listOf(250, 500, 1000) ||
+                    civ.gold < intent.index)
+                    return rejected("This diplomacy action is no longer available")
+                otherCiv.cityStateFunctions.receiveGoldGift(civ, intent.index)
+            }
+            "diplomacy.giftImprovement" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This city-state is no longer available")
+                val tile = working.tileMap.getOrNull(intent.x, intent.y)
+                    ?: return rejected("This diplomacy action is no longer available")
+                val resource = tile.tileResource
+                val improvement = working.ruleset.tileImprovements[intent.names.firstOrNull()]
+                    ?: return rejected("This diplomacy action is no longer available")
+                if (!otherCiv.isCityState || civ.gold < 200 || tile.getCity()?.civ !== otherCiv ||
+                    resource == null || resource.resourceType == ResourceType.Bonus || !otherCiv.canSeeResource(resource) ||
+                    (tile.improvement != null && resource.isImprovedBy(tile.improvement!!)) ||
+                    !resource.isImprovedBy(improvement.name) ||
+                    !tile.improvementFunctions.canBuildImprovement(improvement, otherCiv.state) ||
+                    otherCiv.getDiplomacyManager(civ)?.getInfluence()?.let { it < 60f } != false)
+                    return rejected("This diplomacy action is no longer available")
+                civ.addGold(-200)
+                tile.stopWorkingOnImprovement()
+                tile.setImprovement(improvement, otherCiv)
+                otherCiv.cache.updateCivResources()
+            }
+            "diplomacy.tributeGold" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This city-state is no longer available")
+                if (!otherCiv.isCityState || civ.isAtWarWith(otherCiv) ||
+                    otherCiv.cityStateFunctions.getTributeWillingness(civ) < 0)
+                    return rejected("This diplomacy action is no longer available")
+                otherCiv.cityStateFunctions.tributeGold(civ)
+            }
+            "diplomacy.tributeWorker" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This city-state is no longer available")
+                if (!otherCiv.isCityState || civ.isAtWarWith(otherCiv) ||
+                    otherCiv.cityStateFunctions.getTributeWillingness(civ, demandingWorker = true) < 0)
+                    return rejected("This diplomacy action is no longer available")
+                otherCiv.cityStateFunctions.tributeWorker(civ)
+            }
+            "diplomacy.marriage" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This city-state is no longer available")
+                if (!otherCiv.isCityState || !otherCiv.cityStateFunctions.canBeMarriedBy(civ))
+                    return rejected("This diplomacy action is no longer available")
+                val cityIds = otherCiv.cities.map { it.id }
+                otherCiv.cityStateFunctions.diplomaticMarriage(civ)
+                for (cityId in cityIds) civ.popupAlerts.add(PopupAlert(AlertType.DiplomaticMarriage, cityId))
+            }
+            "diplomacy.peace" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This city-state is no longer available")
+                val manager = civ.getDiplomacyManager(otherCiv) ?: return rejected("This city-state is no longer available")
+                val ally = otherCiv.allyCiv
+                if (!otherCiv.isCityState || !civ.isAtWarWith(otherCiv) ||
+                    manager.hasFlag(DiplomacyFlags.DeclaredWar) || ally != null && civ.isAtWarWith(ally))
+                    return rejected("This diplomacy action is no longer available")
+                TradeLogic(civ, otherCiv).apply {
+                    val peaceOffer = TradeOffer(Constants.peaceTreaty, TradeOfferType.Treaty, speed = working.speed)
+                    currentTrade.ourOffers.add(peaceOffer)
+                    currentTrade.theirOffers.add(peaceOffer)
+                    acceptTrade()
+                }
+            }
+            "trade.propose" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This civilization is no longer available")
+                val trade = intent.trade ?: return rejected("This trade is no longer valid")
+                if (trade.ourOffers.isEmpty() && trade.theirOffers.isEmpty()) return rejected("This trade is no longer valid")
+                if (otherCiv.tradeRequests.any { it.requestingCiv == civ.civID }) return rejected("This trade is no longer valid")
+                if (!TradeEvaluation().isTradeValid(trade, otherCiv, civ)) return rejected("This trade is no longer valid")
+                otherCiv.tradeRequests.add(TradeRequest(civ.civID, trade.clone()))
+                civ.cache.updateCivResources()
+            }
+            "trade.retract" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This trade is no longer valid")
+                val removed = otherCiv.tradeRequests.removeAll { it.requestingCiv == civ.civID }
+                if (!removed) return rejected("This trade is no longer valid")
+                civ.cache.updateCivResources()
+            }
+            "trade.accept", "trade.decline", "trade.dismiss" -> {
+                val otherCiv = working.getCivilizationOrNull(intent.name)?.takeIf { it !== civ }
+                    ?: return rejected("This trade is no longer valid")
+                val trade = intent.trade
+                val request = civ.tradeRequests.firstOrNull {
+                    it.requestingCiv == otherCiv.civID && (trade == null || it.trade.equalTrade(trade))
+                } ?: return rejected("This trade is no longer valid")
+                if (intent.type == "trade.accept") {
+                    if (!TradeEvaluation().isTradeValid(request.trade, civ, otherCiv))
+                        return rejected("This trade is no longer valid")
+                    civ.tradeRequests.remove(request)
+                    TradeLogic(civ, otherCiv).apply {
+                        currentTrade.set(request.trade)
+                        acceptTrade()
+                    }
+                    otherCiv.addNotification("[${civ.civName}] has accepted your trade request",
+                        NotificationCategory.Trade, NotificationIcon.Trade, civ.civName)
+                } else {
+                    civ.tradeRequests.remove(request)
+                    if (intent.type == "trade.decline") {
+                        request.decline(civ)
+                        otherCiv.addNotification("[${civ.civName}] has denied your trade request",
+                            NotificationCategory.Trade, NotificationIcon.Trade, civ.civName)
+                    }
                 }
             }
             "spy.move" -> {
@@ -515,6 +693,11 @@ object AuthoritativeTurnExecutor {
                 for (c in civ.cities) c.disabledConstructions.remove(intent.name)
                 civ.disabledCityConstructions.remove(intent.name)
             }
+            "civ.chooseGreatPerson" -> {
+                val options = civ.greatPeople.getFreeGreatPersonOptions()
+                if (options.none { it.name == intent.name } || civ.greatPeople.chooseFreeGreatPerson(intent.name) == null)
+                    return rejected("This great person is no longer available")
+            }
             "civ.goldToScience" -> {
                 if (intent.index !in 0..100) return rejected("This setting is no longer available")
                 civ.tech.goldPercentConvertedToScience = intent.index / 100f
@@ -646,6 +829,13 @@ object AuthoritativeTurnExecutor {
         UnitActionType.Skip,
         UnitActionType.Automate,
         UnitActionType.Explore,
+        UnitActionType.HurryResearch,
+        UnitActionType.HurryPolicy,
+        UnitActionType.HurryWonder,
+        UnitActionType.HurryBuilding,
+        UnitActionType.ConductTradeMission,
+        UnitActionType.AddInCapital,
+        UnitActionType.GiftUnit,
         UnitActionType.Sleep,
         UnitActionType.SleepUntilHealed,
         UnitActionType.Fortify,

@@ -915,18 +915,26 @@ class WorldScreen(
                     game.pushScreen { DiplomaticVoteResultScreen(gameInfo.diplomaticVictoryVotesCast, viewingCiv) }
                 !gameInfo.oneMoreTurnMode && (viewingCiv.isDefeated() || gameInfo.checkForVictory()) ->
                     game.pushScreen { VictoryScreen(this) }
-                !gameInfo.isAuthoritativeTurnsClient() && hasPendingFreeGreatPerson() && !deferFreeGreatPersonPicker ->
+                hasPendingFreeGreatPerson() && !deferFreeGreatPersonPicker ->
                     openGreatPersonPicker()
                 !gameInfo.isAuthoritativeTurnsClient() && viewingCiv.popupAlerts.any() -> AlertPopup(this, viewingCiv.popupAlerts.first())
-                !gameInfo.isAuthoritativeTurnsClient() && viewingCiv.tradeRequests.isNotEmpty() -> {
+                viewingCiv.tradeRequests.isNotEmpty() -> {
                     // In the meantime this became invalid, perhaps because we accepted previous trades
-                    for (tradeRequest in viewingCiv.tradeRequests.toList())
-                        if (!TradeEvaluation().isTradeValid(tradeRequest.trade, viewingCiv,
-                                gameInfo.getCivilization(tradeRequest.requestingCiv)))
-                            viewingCiv.tradeRequests.remove(tradeRequest)
+                    if (gameInfo.isAuthoritativeTurnsClient()) {
+                        val validRequests = viewingCiv.tradeRequests.filter {
+                            TradeEvaluation().isTradeValid(it.trade, viewingCiv,
+                                gameInfo.getCivilization(it.requestingCiv))
+                        }
+                        if (validRequests.isNotEmpty()) TradePopup(this, validRequests.first()).open()
+                    } else {
+                        for (tradeRequest in viewingCiv.tradeRequests.toList())
+                            if (!TradeEvaluation().isTradeValid(tradeRequest.trade, viewingCiv,
+                                    gameInfo.getCivilization(tradeRequest.requestingCiv)))
+                                viewingCiv.tradeRequests.remove(tradeRequest)
 
-                    if (viewingCiv.tradeRequests.isNotEmpty()) // if a valid one still exists
-                        TradePopup(this).open()
+                        if (viewingCiv.tradeRequests.isNotEmpty()) // if a valid one still exists
+                            TradePopup(this).open()
+                    }
                 }
             }
         }
@@ -949,10 +957,6 @@ class WorldScreen(
     internal fun hasPendingFreeGreatPerson() = viewingCiv.greatPeople.freeGreatPeople > 0
 
     internal fun openGreatPersonPicker() {
-        if (gameInfo.isAuthoritativeTurnsClient()) {
-            ToastPopup("Simultaneous turns (beta) does not support this action yet".tr(), this)
-            return
-        }
         deferFreeGreatPersonPicker = false
         game.pushScreen { GreatPersonPickerScreen(this, viewingCiv) }
     }

@@ -6,6 +6,8 @@ import com.unciv.UncivGame
 import com.unciv.logic.civilization.NotificationCategory
 import com.unciv.logic.civilization.NotificationIcon
 import com.unciv.logic.multiplayer.SimultaneousTurnStateAction
+import com.unciv.logic.multiplayer.TurnIntent
+import com.unciv.logic.trade.TradeRequest
 import com.unciv.logic.trade.TradeLogic
 import com.unciv.logic.trade.TradeOffer
 import com.unciv.logic.trade.TradeOfferType
@@ -34,9 +36,10 @@ import com.unciv.ui.components.widgets.AutoScrollPane as ScrollPane
  *
  * @param worldScreen The parent screen
  */
-class TradePopup(worldScreen: WorldScreen) : Popup(worldScreen) {
+class TradePopup(worldScreen: WorldScreen, val tradeRequest: TradeRequest) : Popup(worldScreen) {
+    constructor(worldScreen: WorldScreen) : this(worldScreen, worldScreen.selectedGameView.civView.getCiv().tradeRequests.first())
     val viewingCiv = worldScreen.selectedGameView.civView.getCiv()
-    val tradeRequest = viewingCiv.tradeRequests.first()
+    val isAuthority = worldScreen.gameInfo.isAuthoritativeTurnsClient()
 
     init {
         val requestingCiv = worldScreen.gameInfo.getCivilization(tradeRequest.requestingCiv)
@@ -86,24 +89,41 @@ class TradePopup(worldScreen: WorldScreen) : Popup(worldScreen) {
         addGoodSizedLabel(nation.tradeRequest).pad(15f).row()
 
         addButton("Sounds good!", 'y') {
-            val tradeLogic = TradeLogic(viewingCiv, requestingCiv)
-            tradeLogic.currentTrade.set(trade)
-            worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Trade) {
-                tradeLogic.acceptTrade()
+            if (isAuthority) {
+                if (!worldScreen.submitAuthoritativeIntent(TurnIntent(
+                        civId = viewingCiv.civID, type = "trade.accept",
+                        name = requestingCiv.civID, trade = trade.clone()))) return@addButton
+            } else {
+                val tradeLogic = TradeLogic(viewingCiv, requestingCiv)
+                tradeLogic.currentTrade.set(trade)
+                worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Trade) {
+                    tradeLogic.acceptTrade()
+                }
+                requestingCiv.addNotification("[${viewingCiv.civName}] has accepted your trade request", NotificationCategory.Trade, viewingCiv.civName, NotificationIcon.Trade)
             }
             close()
             TradeThanksPopup(leaderIntroTable, worldScreen)
-            requestingCiv.addNotification("[${viewingCiv.civName}] has accepted your trade request", NotificationCategory.Trade, viewingCiv.civName, NotificationIcon.Trade)
         }.row()
 
         addButton("Not this time.", 'n') {
-            runSimultaneousTradeChange { tradeRequest.decline(viewingCiv) }
+            if (isAuthority) {
+                if (!worldScreen.submitAuthoritativeIntent(TurnIntent(
+                        civId = viewingCiv.civID, type = "trade.decline",
+                        name = requestingCiv.civID, trade = trade.clone()))) return@addButton
+            } else {
+                runSimultaneousTradeChange { tradeRequest.decline(viewingCiv) }
+                requestingCiv.addNotification("[${viewingCiv.civName}] has denied your trade request", NotificationCategory.Trade, viewingCiv.civName, NotificationIcon.Trade)
+            }
             close()
-            requestingCiv.addNotification("[${viewingCiv.civName}] has denied your trade request", NotificationCategory.Trade, viewingCiv.civName, NotificationIcon.Trade)
             worldScreen.shouldUpdate = true
         }.row()
 
         addButton("How about something else...", 'e') {
+            if (isAuthority) {
+                if (!worldScreen.submitAuthoritativeIntent(TurnIntent(
+                        civId = viewingCiv.civID, type = "trade.dismiss",
+                        name = requestingCiv.civID, trade = trade.clone()))) return@addButton
+            }
             close()
             worldScreen.game.pushScreen {
                 DiplomacyScreen(
@@ -117,7 +137,8 @@ class TradePopup(worldScreen: WorldScreen) : Popup(worldScreen) {
     }
 
     override fun close() {
-        runSimultaneousTradeChange { viewingCiv.tradeRequests.remove(tradeRequest) }
+        if (!isAuthority)
+            runSimultaneousTradeChange { viewingCiv.tradeRequests.remove(tradeRequest) }
         super.close()
     }
 

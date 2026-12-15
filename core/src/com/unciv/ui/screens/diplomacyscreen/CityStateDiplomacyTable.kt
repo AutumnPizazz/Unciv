@@ -41,6 +41,8 @@ class CityStateDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
         ) ?: action()
     }
 
+    private fun isAuthority() = viewingCiv.gameInfo.isAuthoritativeTurnsClient()
+
     fun getCityStateDiplomacyTable(otherCiv: Civilization): Table {
         val otherCivDiplomacyManager = otherCiv.getDiplomacyManager(viewingCiv)!!
 
@@ -220,7 +222,9 @@ class CityStateDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
         val revokeProtectionButton = "Revoke Protection".toTextButton()
         revokeProtectionButton.onClick {
             ConfirmPopup(diplomacyScreen, "Revoke protection for [${otherCiv.civName}]?", "Revoke Protection") {
-                runSimultaneousDiplomacyChange { otherCiv.cityStateFunctions.removeProtectorCiv(viewingCiv) }
+                if (isAuthority())
+                    diplomacyScreen.tryDiplomacyIntent("diplomacy.protection", otherCiv, flag = false)
+                else runSimultaneousDiplomacyChange { otherCiv.cityStateFunctions.removeProtectorCiv(viewingCiv) }
                 diplomacyScreen.updateLeftSideTable(otherCiv)
                 diplomacyScreen.updateRightSide(otherCiv)
             }.open()
@@ -239,7 +243,9 @@ class CityStateDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
                 "Pledge to protect",
                 true
             ) {
-                runSimultaneousDiplomacyChange { otherCiv.cityStateFunctions.addProtectorCiv(viewingCiv) }
+                if (isAuthority())
+                    diplomacyScreen.tryDiplomacyIntent("diplomacy.protection", otherCiv, flag = true)
+                else runSimultaneousDiplomacyChange { otherCiv.cityStateFunctions.addProtectorCiv(viewingCiv) }
                 diplomacyScreen.updateLeftSideTable(otherCiv)
                 diplomacyScreen.updateRightSide(otherCiv)
             }.open()
@@ -261,18 +267,22 @@ class CityStateDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
                 "Negotiate Peace",
                 true
             ) {
-                val tradeLogic = TradeLogic(viewingCiv, otherCiv)
-                tradeLogic.currentTrade.ourOffers.add(
-                    TradeOffer(Constants.peaceTreaty, TradeOfferType.Treaty, speed = viewingCiv.gameInfo.speed)
-                )
-                tradeLogic.currentTrade.theirOffers.add(
-                    TradeOffer(Constants.peaceTreaty, TradeOfferType.Treaty, speed = viewingCiv.gameInfo.speed)
-                )
-                com.unciv.UncivGame.Current.worldScreen?.runAndRecordSimultaneousGameStateChange(
-                    SimultaneousTurnStateAction.Diplomacy
-                ) {
-                    tradeLogic.acceptTrade()
-                } ?: tradeLogic.acceptTrade()
+                if (isAuthority()) {
+                    diplomacyScreen.tryDiplomacyIntent("diplomacy.peace", otherCiv)
+                } else {
+                    val tradeLogic = TradeLogic(viewingCiv, otherCiv)
+                    tradeLogic.currentTrade.ourOffers.add(
+                        TradeOffer(Constants.peaceTreaty, TradeOfferType.Treaty, speed = viewingCiv.gameInfo.speed)
+                    )
+                    tradeLogic.currentTrade.theirOffers.add(
+                        TradeOffer(Constants.peaceTreaty, TradeOfferType.Treaty, speed = viewingCiv.gameInfo.speed)
+                    )
+                    com.unciv.UncivGame.Current.worldScreen?.runAndRecordSimultaneousGameStateChange(
+                        SimultaneousTurnStateAction.Diplomacy
+                    ) {
+                        tradeLogic.acceptTrade()
+                    } ?: tradeLogic.acceptTrade()
+                }
                 diplomacyScreen.updateLeftSideTable(otherCiv)
                 diplomacyScreen.updateRightSide(otherCiv)
             }.open()
@@ -330,13 +340,18 @@ class CityStateDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
         val diplomaticMarriageButton =
             "Diplomatic Marriage ([${otherCiv.cityStateFunctions.getDiplomaticMarriageCost()}] Gold)".toTextButton()
         diplomaticMarriageButton.onClick {
-            val newCities = otherCiv.cities.toList()
-            runSimultaneousDiplomacyChange {
-                otherCiv.cityStateFunctions.diplomaticMarriage(viewingCiv)
+            if (isAuthority()) {
+                if (diplomacyScreen.tryDiplomacyIntent("diplomacy.marriage", otherCiv))
+                    UncivGame.Current.popScreen()
+            } else {
+                val newCities = otherCiv.cities.toList()
+                runSimultaneousDiplomacyChange {
+                    otherCiv.cityStateFunctions.diplomaticMarriage(viewingCiv)
+                }
+                UncivGame.Current.popScreen() // The other civ will no longer exist
+                for (city in newCities)
+                    viewingCiv.popupAlerts.add(PopupAlert(AlertType.DiplomaticMarriage, city.id))   // Player gets to choose between annex and puppet
             }
-            UncivGame.Current.popScreen() // The other civ will no longer exist
-            for (city in newCities)
-                viewingCiv.popupAlerts.add(PopupAlert(AlertType.DiplomaticMarriage, city.id))   // Player gets to choose between annex and puppet
         }
         if (diplomacyScreen.isNotPlayersTurn() || !otherCiv.cityStateFunctions.canBeMarriedBy(viewingCiv))
             diplomaticMarriageButton.disable()
@@ -352,7 +367,9 @@ class CityStateDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
             val giftButton =
                 "Gift [$giftAmount] gold (+[$influenceAmount] influence)".toTextButton()
             giftButton.onClick {
-                runSimultaneousDiplomacyChange { otherCiv.cityStateFunctions.receiveGoldGift(viewingCiv, giftAmount) }
+                if (isAuthority())
+                    diplomacyScreen.tryDiplomacyIntent("diplomacy.giftGold", otherCiv, index = giftAmount)
+                else runSimultaneousDiplomacyChange { otherCiv.cityStateFunctions.receiveGoldGift(viewingCiv, giftAmount) }
                 diplomacyScreen.updateLeftSideTable(otherCiv)
                 diplomacyScreen.updateRightSide(otherCiv)
             }
@@ -392,7 +409,11 @@ class CityStateDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
                     val improveTileButton =
                         "Build [${tileImprovement}] on [${improvableTile.tileResource}] (200 Gold)".toTextButton()
                     improveTileButton.onClick {
-                        runSimultaneousDiplomacyChange {
+                        if (isAuthority()) {
+                            diplomacyScreen.tryDiplomacyIntent("diplomacy.giftImprovement", otherCiv,
+                                extraName = tileImprovement.name,
+                                x = improvableTile.position.x, y = improvableTile.position.y)
+                        } else runSimultaneousDiplomacyChange {
                             viewingCiv.addGold(-200)
                             improvableTile.stopWorkingOnImprovement()
                             improvableTile.setImprovement(tileImprovement, otherCiv)
@@ -438,7 +459,9 @@ class CityStateDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
 
         val demandGoldButton = "Take [${otherCiv.cityStateFunctions.goldGainedByTribute()}] gold (-15 Influence)".toTextButton()
         demandGoldButton.onClick {
-            runSimultaneousDiplomacyChange { otherCiv.cityStateFunctions.tributeGold(viewingCiv) }
+            if (isAuthority())
+                diplomacyScreen.tryDiplomacyIntent("diplomacy.tributeGold", otherCiv)
+            else runSimultaneousDiplomacyChange { otherCiv.cityStateFunctions.tributeGold(viewingCiv) }
             diplomacyScreen.rightSideTable.clear()
             diplomacyScreen.rightSideTable.add(ScrollPane(getCityStateDiplomacyTable(otherCiv)))
         }
@@ -447,7 +470,9 @@ class CityStateDiplomacyTable(private val diplomacyScreen: DiplomacyScreen) {
 
         val demandWorkerButton = "Take worker (-50 Influence)".toTextButton()
         demandWorkerButton.onClick {
-            runSimultaneousDiplomacyChange { otherCiv.cityStateFunctions.tributeWorker(viewingCiv) }
+            if (isAuthority())
+                diplomacyScreen.tryDiplomacyIntent("diplomacy.tributeWorker", otherCiv)
+            else runSimultaneousDiplomacyChange { otherCiv.cityStateFunctions.tributeWorker(viewingCiv) }
             diplomacyScreen.rightSideTable.clear()
             diplomacyScreen.rightSideTable.add(ScrollPane(getCityStateDiplomacyTable(otherCiv)))
         }
