@@ -143,6 +143,7 @@ class WorldMapMovementOverlayTest {
         val screen = mock(WorldScreen::class.java) { invocation ->
             when (invocation.method.name) {
                 "isPlayersTurn", "getCanChangeState" -> true
+                "getGameInfo" -> game.gameInfo
                 "runIfSimultaneousTurnTargetsAreFree", "runAndRecordSimultaneousGameStateChange",
                     "beginSimultaneousGameStateSnapshot" -> invocation.callRealMethod()
                 "recordSimultaneousGameStateChange" -> {
@@ -162,6 +163,11 @@ class WorldMapMovementOverlayTest {
         WorldScreen::class.java.getDeclaredField("gameInfo").apply {
             isAccessible = true
             set(screen, game.gameInfo)
+        }
+        // Mockito bypasses initializers; the default -1 disables stale claim checks.
+        WorldScreen::class.java.getDeclaredField("simultaneousTurnClaimsTurn").apply {
+            isAccessible = true
+            setInt(screen, -1)
         }
         val holder = mock(WorldMapHolder::class.java) { invocation ->
             if (invocation.method.name.startsWith("getWorldScreen")) screen
