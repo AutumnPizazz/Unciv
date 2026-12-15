@@ -9,6 +9,12 @@ outline: [2, 2]
 
 ### Player-facing
 
+### Mod author-facing
+
+## 5.0.7.3 (build 1273)
+
+### Player-facing
+
 - New game setup actions are combined into a single Game Setup popup.
 - Online advanced settings are folded by default.
 - Extension mods are collapsed by default.
