@@ -51,7 +51,8 @@ class NextTurnButton(
         }
 
         isEnabled = nextTurnAction.getText(worldScreen) == "AutoPlay"
-            || ((worldScreen.isPlayersTurn || worldScreen.failedUpload) && !worldScreen.waitingForAutosave && !worldScreen.isNextTurnUpdateRunning())
+            || ((worldScreen.isPlayersTurn || worldScreen.failedUpload) && !worldScreen.waitingForAutosave &&
+                !worldScreen.isNextTurnUpdateRunning() && !worldScreen.isWaitingForAuthorityConfirmation)
         if (isEnabled) {
             addTooltip(KeyboardBinding.NextTurn)
         } else {

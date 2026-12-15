@@ -1,5 +1,6 @@
 package com.unciv.ui.screens.pickerscreens
 
+import com.unciv.view.GameView
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.g2d.Batch
@@ -127,6 +128,12 @@ class TechPickerScreen(
 
 
     private fun tryExit() {
+        if (civInfo.gameInfo.isAuthoritativeTurnsClient()) {
+            val names = if (freeTechPick) listOfNotNull(selectedTech?.name) else tempTechsToResearch
+            val view = GameView(civInfo.gameInfo, civInfo).civView
+            if (GUI.getWorldScreen().canSubmitAuthoritativeIntent && view.tryChooseResearch(names, freeTechPick)) game.popScreen()
+            return
+        }
         GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(UnitActionType.HurryResearch) {
             if (freeTechPick) {
                 val freeTech = selectedTech!!.name

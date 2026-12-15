@@ -1,5 +1,6 @@
 package com.unciv.view
 
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.UncivGame
 import com.unciv.logic.automation.Automation
 import com.unciv.logic.battle.Battle
@@ -149,6 +150,7 @@ class CityView(city: City,
 
     // ACTIONS
     private fun canChangeState(): Boolean {
+        if (gameView.isAuthorityClient()) return false
         if (city.civ !== viewer) return false
         val worldScreen = UncivGame.Current.worldScreen
         if (viewer.gameInfo.isSimultaneousTurnsMode() && worldScreen?.gameInfo === viewer.gameInfo)
@@ -202,12 +204,16 @@ class CityView(city: City,
         runSimultaneousCityChange { city.expansion.takeOwnership(tile) }
     }
     private fun runSimultaneousCityChange(action: () -> Unit) {
+        if (gameView.isAuthorityClient()) return
         UncivGame.Current.worldScreen?.runAndRecordSimultaneousGameStateChange(
             com.unciv.models.UnitActionType.ConstructImprovement, action
         ) ?: action()
     }
 
     fun tryAddToQueue(name: String): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(
+            civId = city.civ.civID, type = "city.queue", cityId = city.id, name = name))
+        if (submitted != null) return submitted
         if (!canChangeState()) return false
         runSimultaneousCityChange { city.cityConstructions.addToQueue(name) }
         return true
@@ -357,6 +363,7 @@ class CityView(city: City,
 
     /** Meant to be called only after all prerequisite checks (e.g. [canBombard]/[getBombardableTiles]) have been done. */
     fun tryBombard(attackableTileView: AttackableTileView): Battle.DamageDealt {
+        if (gameView.isAuthorityClient()) return Battle.DamageDealt.None
         lateinit var result: Battle.DamageDealt
         runSimultaneousCityChange {
             result = Battle.attackOrNuke(CityCombatant(city), attackableTileView.unwrap())

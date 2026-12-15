@@ -7,6 +7,7 @@ outline: [2, 2]
 
 ## Unreleased
 
+- Added an experimental authoritative mode for simultaneous turns with limited actions.
 - Fixed unit actions being recorded twice in simultaneous turns.
 - Windows releases no longer include a ZIP package, only MSI.
 - Android package extension is now lowercase .apk.

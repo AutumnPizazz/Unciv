@@ -1,5 +1,6 @@
 package com.unciv.ui.screens.pickerscreens
 
+import com.unciv.view.GameView
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.scenes.scene2d.Actor
 import com.badlogic.gdx.scenes.scene2d.Group
@@ -80,7 +81,7 @@ private enum class PolicyColors(
 
 @Readonly
 private fun Policy.isPickable(viewingCiv: Civilization, canChangeState: Boolean) =
-    viewingCiv.isCurrentPlayer()
+    (viewingCiv.isCurrentPlayer() || viewingCiv.gameInfo.isAuthoritativeTurnsClient())
         && canChangeState
         && !viewingCiv.isDefeated()
         && !viewingCiv.policies.isAdopted(this.name)
@@ -648,10 +649,15 @@ class PolicyPickerScreen(
                     this,
                     "Are you sure you want to adopt [${branch.name}]?",
                     "Adopt", true, action = {
-                        GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Policy) {
-                            viewingCiv.policies.adopt(branch, false)
+                        if (viewingCiv.gameInfo.isAuthoritativeTurnsClient()) {
+                            val view = GameView(viewingCiv.gameInfo, viewingCiv).civView
+                            if (GUI.getWorldScreen().canSubmitAuthoritativeIntent && view.tryAdoptPolicy(branch.name)) game.popScreen()
+                        } else {
+                            GUI.getWorldScreen().runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Policy) {
+                                viewingCiv.policies.adopt(branch, false)
+                            }
+                            game.replaceCurrentScreen{ recreate() }
                         }
-                        game.replaceCurrentScreen{ recreate() }
                     }
                 ).open(force = true)
         }
@@ -669,6 +675,12 @@ class PolicyPickerScreen(
 
     private fun confirmAction() {
         val policy = selectedPolicyButton!!.policy
+
+        if (viewingCiv.gameInfo.isAuthoritativeTurnsClient()) {
+            val view = GameView(viewingCiv.gameInfo, viewingCiv).civView
+            if (GUI.getWorldScreen().canSubmitAuthoritativeIntent && view.tryAdoptPolicy(policy.name)) game.popScreen()
+            return
+        }
 
         // Evil people clicking on buttons too fast to confuse the screen - #4977
         if (!policy.isPickable(viewingCiv, canChangeState)) return

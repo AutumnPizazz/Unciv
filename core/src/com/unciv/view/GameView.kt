@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** View of a [GameInfo] from the perspective of [viewer]. */
 class GameView(gameInfo: GameInfo, override val viewer: Civilization, spectatorMode: Boolean = false) : View<GameInfo>(gameInfo, viewer, spectatorMode) {
+    @Readonly internal fun isAuthorityClient() = wrapped.isAuthoritativeTurnsClient()
     val civView: CivView = CivView(viewer, viewer, spectatorMode, this)
     val tileMapView: TileMapView = TileMapView(gameInfo.tileMap, viewer, spectatorMode, this)
     private val mapVisualization = MapVisualization(gameInfo, viewer)

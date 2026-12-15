@@ -1,5 +1,6 @@
 package com.unciv.ui.screens.worldscreen.unit.actions
 
+import com.unciv.logic.multiplayer.AuthoritativeTurnExecutor
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.math.Interpolation
 import com.badlogic.gdx.scenes.scene2d.Touchable
@@ -72,7 +73,7 @@ class UnitActionsTable(val worldScreen: WorldScreen) : Table() {
         clear()
         keyShortcuts.clear()
         if (unit == null) return
-        if (!worldScreen.canChangeState) return // No actions when it's not your turn or spectator!
+        if (!worldScreen.canChangeState && !worldScreen.canSubmitAuthoritativeIntent) return
 
         numPages = 0
         val pageActionBuckets = Array<ArrayDeque<UiUnitAction>>(maxAllowedPages) { ArrayDeque() }
@@ -90,6 +91,8 @@ class UnitActionsTable(val worldScreen: WorldScreen) : Table() {
         val sortedUnitActions = UiUnitActions.getUnitActions(unit).sortedByDescending { it.useFrequency }
         // Distribute sequentially into the buckets
         for (unitAction in sortedUnitActions) {
+            if (worldScreen.gameInfo.isAuthoritativeTurnsClient() &&
+                unitAction.unitAction?.type !in AuthoritativeTurnExecutor.supportedUnitActions) continue
             var actionPage = UiUnitActions.getActionDefaultPage(unit, unitAction.uiType)
             while (actionPage < maxAllowedPages && freeSlotsOnPage(actionPage) <= 0)
                 actionPage++
@@ -213,6 +216,12 @@ class UnitActionsTable(val worldScreen: WorldScreen) : Table() {
     }
 
     private fun invokeAction(unitAction: UiUnitAction, unit: MapUnitView) {
+        if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+            val action = unitAction.unitAction ?: return
+            if (worldScreen.canSubmitAuthoritativeIntent && action.type in AuthoritativeTurnExecutor.supportedUnitActions)
+                unit.tryInvokeUnitAction(action.type, action.id)
+            return
+        }
         val actionType = unitAction.unitAction?.type ?: when (unitAction.uiType) {
             UiUnitActionType.ConnectRoad -> UnitActionType.ConnectRoad
             UiUnitActionType.Promote -> UnitActionType.Promote

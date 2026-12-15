@@ -114,7 +114,7 @@ internal class WorldScreenTopBarStats(topbar: WorldScreenTopBar) : ScalingTableW
 
         addStat("Culture", cultureLabel) {
             if (worldScreen.gameInfo.ruleset.policyBranches.isEmpty()) null
-            else PolicyPickerScreen(worldScreen.selectedCiv, worldScreen.canChangeState)
+            else PolicyPickerScreen(worldScreen.selectedCiv, worldScreen.canChangeState || worldScreen.canSubmitAuthoritativeIntent)
         }
 
         if (worldScreen.gameInfo.isReligionEnabled()) {

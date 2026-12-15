@@ -137,10 +137,16 @@ class GameOptionsTable(
                 gameParameters.simultaneousTurns = false
             }
             if (simultaneous) {
-                selectBoxTable.addDurationSelectBox(
-                    "Simultaneous turn timeout:",
-                    GameParameters::simultaneousTurnTimeoutMinutes, 0, 0, 5
-                )
+                checkboxTable.addCheckbox("Experimental turn synchronization (limited actions)", gameParameters.authoritativeTurnsVersion == 3) {
+                    gameParameters.authoritativeTurnsVersion = if (it) 3 else 0
+                    if (it) gameParameters.simultaneousTurnTimeoutMinutes = 0
+                    update()
+                }
+                if (gameParameters.authoritativeTurnsVersion == 0)
+                    selectBoxTable.addDurationSelectBox(
+                        "Simultaneous turn timeout:",
+                        GameParameters::simultaneousTurnTimeoutMinutes, 0, 0, 5
+                    )
             }
             selectBoxTable.addDurationSelectBox("Time until skip turn:", GameParameters::minutesUntilSkipTurn, 1, 0, 0, disabled = simultaneous)
             selectBoxTable.addDurationSelectBox("Total time to play:", GameParameters::minutesUntilForceResign, 3, 0, 0, disabled = simultaneous)
@@ -231,6 +237,7 @@ class GameOptionsTable(
         addCheckbox("Simultaneous turns (beta)", gameParameters.simultaneousTurns, lockable = true)
         {
             gameParameters.simultaneousTurns = it
+            if (!it) gameParameters.authoritativeTurnsVersion = 0
             update()  // Re-render, so the options this one disables follow immediately
         }
 
@@ -238,6 +245,7 @@ class GameOptionsTable(
             addCheckbox("Online Multiplayer", gameParameters.isOnlineMultiplayer, lockable = false)
             { shouldUseMultiplayer ->
                 gameParameters.isOnlineMultiplayer = shouldUseMultiplayer
+                if (!shouldUseMultiplayer) gameParameters.authoritativeTurnsVersion = 0
                 updatePlayerPickerTable("")
                 update()
             }

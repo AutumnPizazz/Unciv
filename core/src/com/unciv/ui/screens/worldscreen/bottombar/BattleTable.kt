@@ -1,5 +1,6 @@
 package com.unciv.ui.screens.worldscreen.bottombar
 
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.view.getNukeBlastRadius
 import com.unciv.view.isCivilian
 import com.unciv.view.isNuclearWeapon
@@ -304,7 +305,7 @@ class BattleTable(val worldScreen: WorldScreen) : Table() {
 
         row().pad(5f)
 
-        if (worldScreen.canChangeState) {
+        if (worldScreen.canChangeState || worldScreen.canSubmitAuthoritativeIntent) {
             val attackText: String = if (attacker.isCity()) "Bombard" else "Attack"
             val attackButton = attackText.toTextButton().apply { color = Color.RED }
 
@@ -346,6 +347,18 @@ class BattleTable(val worldScreen: WorldScreen) : Table() {
         defender: CombatantView,
         attackableTileView: AttackableTileView
     ) {
+        if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+            val target = attackableTileView.getTileToAttack().position()
+            val intent = when (attacker) {
+                is MapUnitCombatantView -> TurnIntent(
+                    civId = worldScreen.viewingCiv.civID, type = "unit.attack", unitId = attacker.getUnitView().id, x = target.x, y = target.y)
+                is CityCombatantView -> TurnIntent(
+                    civId = worldScreen.viewingCiv.civID, type = "city.attack", cityId = attacker.getCityView().id, x = target.x, y = target.y)
+                else -> return
+            }
+            worldScreen.submitAuthoritativeIntent(intent)
+            return
+        }
         if (!worldScreen.canChangeState) return
         val gameInfoBefore = worldScreen.beginSimultaneousGameStateSnapshot(SimultaneousTurnStateAction.Combat)
         val canStillAttack = if (attacker is MapUnitCombatantView) attacker.getUnitView().tryGetMapUnitView()!!.tryMovePreparingAttack(attackableTileView) else true

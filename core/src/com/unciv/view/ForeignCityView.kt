@@ -20,6 +20,7 @@ open class ForeignCityView(protected open val city: City,
     @Readonly internal override fun owner(): Civilization = city.civ
 
     val name: String get() = city.name
+    val id: String get() = city.id
 
     /** The owning civ's [CivView], as visible from [viewer]'s perspective. For the viewing player's full CivView, use [CityView.viewingCiv]. */
     val owningCivView: CivView get() = gameView.getCivView(city.civ)

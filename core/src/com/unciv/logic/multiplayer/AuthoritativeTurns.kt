@@ -1,5 +1,6 @@
 package com.unciv.logic.multiplayer
 
+import com.unciv.json.json
 import com.unciv.logic.GameInfo
 import com.unciv.logic.battle.AttackableTile
 import com.unciv.logic.battle.Battle
@@ -52,6 +53,16 @@ data class AuthoritativeTurnState(
 )
 
 data class TurnIntentExecution(val gameInfo: GameInfo, val accepted: Boolean, val reason: String = "")
+
+data class TurnCheckpointPublication(
+    val lease: String = "",
+    val revision: Long = 0,
+    val sequence: Long = 0,
+    val accepted: Boolean = false,
+    val reason: String = "",
+    val content: String = "",
+    val preview: String = ""
+)
 
 /** Executes exclusively on an isolated authoritative copy. Unexpected engine failures stay visible. */
 object AuthoritativeTurnExecutor {
@@ -117,6 +128,36 @@ object AuthoritativeTurnExecutor {
                     Battle.attackOrNuke(CityCombatant(city), AttackableTile(city.getCenterTile(), target, 0f, null))
                 }
             }
+            "city.queue" -> {
+                val construction = working.ruleset.units[intent.name] ?: working.ruleset.buildings[intent.name]
+                if (city == null || construction == null || !construction.isBuildable(city.cityConstructions) ||
+                    !city.cityConstructions.canAddToQueue(construction)) return rejected("This construction is no longer available")
+                city.cityConstructions.addToQueue(intent.name)
+            }
+            "tech.choose" -> {
+                val available = civ.tech.researchedTechnologies.mapTo(HashSet()) { it.name }
+                if (intent.names.isEmpty() || intent.names.distinct().size != intent.names.size)
+                    return rejected("This technology is no longer available")
+                for (name in intent.names) {
+                    val technology = working.ruleset.technologies[name] ?: return rejected("This technology is no longer available")
+                    if (civ.tech.isUnresearchable(technology) || !available.containsAll(technology.prerequisites) || civ.tech.isResearched(name) && !technology.isContinuallyResearchable())
+                        return rejected("This technology is no longer available")
+                    available.add(name)
+                }
+                civ.tech.techsToResearch = ArrayList(intent.names)
+                civ.tech.updateResearchProgress()
+            }
+            "tech.free" -> {
+                if (intent.name !in working.ruleset.technologies || civ.tech.freeTechs <= 0 || !civ.tech.canBeResearched(intent.name))
+                    return rejected("This technology is no longer available")
+                civ.tech.getFreeTechnology(intent.name)
+            }
+            "policy.adopt" -> {
+                val policy = working.ruleset.policies[intent.name]
+                if (policy == null || !civ.policies.canAdoptPolicy() || !civ.policies.isAdoptable(policy))
+                    return rejected("This policy is no longer available")
+                civ.policies.adopt(policy)
+            }
             "turn.ready" -> {
                 working.playersFinishedThisTurn.add(civ.civID)
                 if (working.civilizations.filter { it.isHuman() && !it.isSpectator && it.isAlive() }
@@ -130,13 +171,14 @@ object AuthoritativeTurnExecutor {
     }
 
     fun copy(source: GameInfo): GameInfo {
-        val copy = source.clone()
+        // GameInfo.clone() shares mutable values (including parameters and neutral roads).
+        // Use the save boundary so rejected execution cannot leak state through shared references.
+        val copy = json().fromJson(GameInfo::class.java, json().toJson(source))
         copy.isExecutingAuthoritativeTurn = true
-        for (civ in copy.civilizations) civ.units.clearUnits()
         copy.setTransients()
         return copy
     }
 
     /** Actions whose callbacks complete synchronously and need no local picker or confirmation. */
-    val supportedUnitActions = setOf(UnitActionType.FoundCity)
+    val supportedUnitActions = setOf(UnitActionType.FoundCity, UnitActionType.Skip)
 }

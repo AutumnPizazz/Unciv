@@ -1,5 +1,6 @@
 package com.unciv.logic.multiplayer.storage
 
+import com.unciv.logic.UncivShowableException
 import com.unciv.Constants
 import com.badlogic.gdx.utils.SerializationException
 import com.unciv.UncivGame
@@ -15,6 +16,10 @@ import com.unciv.logic.multiplayer.RealtimeTurnActionFeed
 import com.unciv.logic.multiplayer.RealtimeTurnActionRequest
 import com.unciv.logic.multiplayer.RealtimeTurnReadyRequest
 import com.unciv.logic.multiplayer.ServerFeatureSet
+import com.unciv.logic.multiplayer.AuthoritativeTurnState
+import com.unciv.logic.multiplayer.TurnIntent
+import com.unciv.logic.multiplayer.TurnIntentEntry
+import com.unciv.logic.multiplayer.TurnCheckpointPublication
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -52,6 +57,34 @@ class MultiplayerServer private constructor(
     }
 
     fun getServerUrl() = serverUrl
+
+    suspend fun downloadAuthorityState(gameId: String, after: Long = 0): AuthoritativeTurnState =
+        json().fromJson(AuthoritativeTurnState::class.java, serverStorage().authorityRequest(gameId, "?after=$after", "GET"))
+
+    suspend fun submitTurnIntent(gameId: String, intent: TurnIntent): TurnIntentEntry =
+        json().fromJson(TurnIntentEntry::class.java, serverStorage().authorityRequest(gameId, "/intents", "POST", json().toJson(intent)))
+
+    suspend fun enableAuthoritativeTurns(gameId: String) {
+        serverStorage().authorityRequest(gameId, "/enable", "POST")
+    }
+
+    suspend fun acquireAuthorityLease(gameId: String): String? = try {
+        serverStorage().authorityRequest(gameId, "/lease", "POST")
+    } catch (_: FileStorageConflictException) {
+        null
+    }
+
+    suspend fun renewAuthorityLease(gameId: String, lease: String) {
+        serverStorage().authorityRequest(gameId, "/lease/renew", "POST", lease)
+    }
+
+    suspend fun releaseAuthorityLease(gameId: String, lease: String) {
+        serverStorage().authorityRequest(gameId, "/lease", "DELETE", lease)
+    }
+
+    suspend fun publishAuthority(gameId: String, publication: TurnCheckpointPublication) {
+        serverStorage().authorityRequest(gameId, "/publish", "POST", json().toJson(publication))
+    }
 
     fun fileStorage(): FileStorage = serverStorage()
 
@@ -128,6 +161,9 @@ class MultiplayerServer private constructor(
      */
     suspend fun uploadGame(gameInfo: GameInfo, withPreview: Boolean, roomCode: String? = null) {
         if (gameInfo.isSimultaneousTurnsMode()) {
+            if (gameInfo.gameParameters.authoritativeTurnsVersion == 3 &&
+                (!checkServerStatus() || getFeatureSet().authoritativeTurnsVersion != 3))
+                throw UncivShowableException("The server does not support experimental turn synchronization")
             check(withPreview)
             if (roomCode.isNullOrBlank()) throw MultiplayerRoomCodeException()
             if (!saveSimultaneousTurn(gameInfo, lease = null, roomCode = roomCode))

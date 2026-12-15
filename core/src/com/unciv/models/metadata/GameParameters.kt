@@ -66,6 +66,8 @@ class GameParameters : IsPartOfGameInfoSerialization { // Default values are the
 
     /** If true, this online game uses the simultaneous-turn operation protocol. */
     var simultaneousTurns = false
+    /** Explicit opt-in while authority actions are migrated. Zero identifies the existing protocol. */
+    var authoritativeTurnsVersion = 0
     /** Minutes a simultaneous turn waits for a human player before settling without them. 0 = wait forever. */
     var simultaneousTurnTimeoutMinutes = 5
     /** Polling interval in seconds for simultaneous-style multiplayer. 0 = disabled (classic sequential turns). */
@@ -131,6 +133,7 @@ class GameParameters : IsPartOfGameInfoSerialization { // Default values are the
         parameters.minutesRecoveredPerTurn = minutesRecoveredPerTurn
         parameters.pollingIntervalSeconds = pollingIntervalSeconds
         parameters.simultaneousTurns = simultaneousTurns
+        parameters.authoritativeTurnsVersion = authoritativeTurnsVersion
         parameters.simultaneousTurnTimeoutMinutes = simultaneousTurnTimeoutMinutes
         parameters.requireSameVersion = requireSameVersion
         parameters.forbidReload = forbidReload

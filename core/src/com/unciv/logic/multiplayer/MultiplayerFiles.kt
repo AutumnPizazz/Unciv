@@ -18,6 +18,10 @@ class MultiplayerFiles {
     internal fun simultaneousTurnOutbox(gameId: String, turn: Int, turnStart: Long, playerId: String) =
         SimultaneousTurnOutbox(operationDirectory(gameId), turn, turnStart, playerId)
 
+    internal fun authoritativeTurnOutbox(gameId: String, playerId: String) = AuthoritativeTurnOutbox(
+        operationDirectory(gameId).child("authority").child(UUID.nameUUIDFromBytes(playerId.toByteArray(Charsets.UTF_8)).toString())
+    )
+
     private fun operationDirectory(gameId: String) = files.getLocalFile("SimultaneousTurnOutbox")
         .child(UUID.nameUUIDFromBytes(gameId.toByteArray(Charsets.UTF_8)).toString())
 

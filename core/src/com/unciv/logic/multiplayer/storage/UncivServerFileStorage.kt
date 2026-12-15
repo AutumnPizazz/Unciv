@@ -17,6 +17,19 @@ internal class UncivServerFileStorage(
     private val turnOperationsHeaders = authHeader + ("X-Unciv-Turn-Protocol" to "1")
     private val realtimeTurnHeaders = authHeader + ("X-Unciv-Turn-Protocol" to "2")
 
+    /** No legacy fallback: a missing/unsupported authority endpoint must fail explicitly. */
+    internal fun authorityRequest(gameId: String, suffix: String, method: String, body: String = ""): String {
+        var response: String? = null
+        SimpleHttp.sendRequest(method, "$serverUrl/simultaneous-turn-authority/$gameId$suffix", body, timeout,
+            authHeader + ("X-Unciv-Turn-Protocol" to "3")) { success, text, code ->
+            if (success) response = text
+            else if (code == 409) throw FileStorageConflictException()
+            else if (code == 401) throw MultiplayerAuthException(Exception(text))
+            else throw serverError(code, text)
+        }
+        return checkNotNull(response) { "Missing authority protocol response" }
+    }
+
     override fun saveFileData(fileName: String, data: String) {
         SimpleHttp.sendRequest(Net.HttpMethods.PUT, fileUrl(fileName), content=data, timeout=timeout, header=authHeader) {
                 success, result, code ->

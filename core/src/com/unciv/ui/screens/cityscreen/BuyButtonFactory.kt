@@ -54,6 +54,7 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
 
     /** Buy buttons for constructions purchasable with a mod-defined variable in any scope. */
     private fun getVariableBuyButtons(construction: INonPerpetualConstruction): List<TextButton> {
+        if (cityScreen.cityView.gameView.isAuthorityClient()) return emptyList()
         val cityView = cityScreen.cityView
         return cityView.getCity().getRuleset().variables.values
             .mapNotNull { getVariableBuyButton(construction, it) }
@@ -113,7 +114,7 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
                 buyButtonOnClick(construction, stat)
             }
             // allow puppets, since isConstructionPurchaseAllowed handles that and exceptions to that rule
-            button.isEnabled = cityScreen.canChangeState &&
+            button.isEnabled = (cityScreen.canChangeState || cityScreen.canSubmitAuthoritativeIntent) &&
                 cityView.constructions.isConstructionPurchaseAllowed(construction, stat, constructionBuyCost)
             preferredBuyStat = stat  // Not very intelligent, but the least common currency "wins"
             if (cityView.constructions.isConstructionPurchaseBlockedByUnit(construction)) {
@@ -217,6 +218,7 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
 
     /** This tests whether the buy button should be _shown_ */
     private fun isConstructionPurchaseShown(construction: INonPerpetualConstruction, stat: Stat): Boolean {
+        if (cityScreen.cityView.gameView.isAuthorityClient() && construction is Building && construction.hasCreateOneImprovementUnique()) return false
         return cityScreen.cityView.canBePurchasedWithStat(construction, stat)
     }
 
@@ -228,6 +230,14 @@ class BuyButtonFactory(val cityScreen: CityScreen) {
         stat: Stat = Stat.Gold,
         tile: TileView? = null
     ) {
+        if (cityScreen.cityView.gameView.isAuthorityClient()) {
+            if (cityScreen.canSubmitAuthoritativeIntent && cityScreen.cityView.constructions.purchaseConstruction(
+                    construction, cityScreen.selectedQueueEntry, stat, tile)) {
+                cityScreen.closeAllPopups()
+                cityScreen.game.popScreen()
+            }
+            return
+        }
         SoundPlayer.play(stat.purchaseSound)
         val cityView = cityScreen.cityView
 

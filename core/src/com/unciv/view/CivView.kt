@@ -1,5 +1,6 @@
 package com.unciv.view
 
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.Constants
 import com.unciv.logic.city.City
 import com.unciv.logic.civilization.Civilization
@@ -117,28 +118,56 @@ class CivView(civ: Civilization,
     @Readonly fun calculateScoreBreakdown(): HashMap<String, Double> = civ.calculateScoreBreakdown()
 
     // Actions
+    fun tryChooseResearch(names: List<String>, free: Boolean = false): Boolean {
+        return submitAuthorityIntent(TurnIntent(civId = civ.civID,
+            type = if (free) "tech.free" else "tech.choose", name = names.firstOrNull().orEmpty(), names = ArrayList(names))) == true
+    }
+
+    fun tryAdoptPolicy(name: String): Boolean = submitAuthorityIntent(
+        TurnIntent(civId = civ.civID, type = "policy.adopt", name = name)) == true
+
     fun tryDisableCivConstruction(name: String): Boolean {
+        if (gameView.isAuthorityClient()) return false
         civ.cities.forEach { it.disabledConstructions.add(name) }
         civ.disabledCityConstructions.add(name)
         return true
     }
     fun tryEnableCivConstruction(name: String): Boolean {
+        if (gameView.isAuthorityClient()) return false
         civ.cities.forEach { it.disabledConstructions.remove(name) }
         civ.disabledCityConstructions.remove(name)
         return true
     }
     fun trySetGoldPercentConvertedToScience(value: Float): Boolean {
+        if (gameView.isAuthorityClient()) return false
         civ.tech.goldPercentConvertedToScience = value
         return true
     }
     fun tryUpdateAllCityStats(): Boolean {
+        if (gameView.isAuthorityClient()) return false
         civ.cities.forEach { it.cityStats.update() }
         return true
     }
-    fun tryDismissPolicyPicker(): Boolean { civ.policies.shouldOpenPolicyPicker = false; return true }
-    fun tryDismissMoveSpies(): Boolean { civ.espionageManager.dismissedShouldMoveSpies = true; return true }
-    fun tryMarkMovedAutomatedUnits(): Boolean { civ.hasMovedAutomatedUnits = true; return true }
-    fun tryAutomateAllUnits(): Boolean { civ.units.getCivUnits().forEach { it.doAction() }; return true }
+    fun tryDismissPolicyPicker(): Boolean {
+        if (gameView.isAuthorityClient()) return false
+        civ.policies.shouldOpenPolicyPicker = false
+        return true
+    }
+    fun tryDismissMoveSpies(): Boolean {
+        if (gameView.isAuthorityClient()) return false
+        civ.espionageManager.dismissedShouldMoveSpies = true
+        return true
+    }
+    fun tryMarkMovedAutomatedUnits(): Boolean {
+        if (gameView.isAuthorityClient()) return false
+        civ.hasMovedAutomatedUnits = true
+        return true
+    }
+    fun tryAutomateAllUnits(): Boolean {
+        if (gameView.isAuthorityClient()) return false
+        for (unit in civ.units.getCivUnits()) unit.doAction()
+        return true
+    }
 }
 
 // Helpers built on top of the view API, rather than being part of it

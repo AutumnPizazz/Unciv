@@ -28,3 +28,23 @@ The core executor supports unit rename, movement, founding, combat, city purchas
 Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurnExecutorTest' --tests 'com.unciv.logic.multiplayer.SimultaneousTurnOperationsTest'`.
 
 Passed: rename followed by movement; unique unit identities after ordered purchases and serialization; isolated settler consumption; further actions after combat; rejection of unauthorized and late requests; no effects from unaffordable purchases; exactly one turn advance after readiness. Network behavior, authority takeover, and actual UI flows remain outside this stage.
+
+## Stage 2 acceptance
+
+The private Go service implements the v3 ordered intent queue, request idempotency across turns, lease renewal and takeover, and ordered atomic publication of checkpoints, previews and outcomes. Access requires membership; expired credentials cannot publish. Migration and room creation require explicit activation, after which legacy writes are rejected.
+
+Validation in the private service directory: `go build ./...`, `go vet ./...`, `golangci-lint run ./...`, and `golangci-lint fmt --diff ./...`. Local HTTP protocol checks passed membership checks, retries and payload conflicts, concurrent ordering, rejected transactions without side effects, takeover after actual lease expiry, and outcome pagination.
+
+Limitations: Go does not validate game rules or prevent cheating. Authoritative rooms do not support rollback or automatic timeout readiness yet. The production service remains unverified.
+
+## Stage 3 acceptance
+
+`AuthoritativeTurnSession` serializes client requests and observations, persisting pending intents and the outcome cursor. Lost receipt responses retry with the original request ID; requests remain until their published outcomes arrive. Execution copies pass through save serialization to avoid mutable references shared by `GameInfo.clone()`. Execution exceptions explicitly reject the request and discard its copy, preserving the checkpoint for later requests. Network failures retry, and replacing a screen does not read historical refusals again.
+
+New simultaneous rooms can explicitly select “Experimental turn synchronization (limited actions)”; the server must advertise v3 support. The world screen applies complete published checkpoints. Confirmation and reconnection block new actions, and refusal reasons appear on the updated screen.
+
+Wired entry points: unit rename, single-unit movement, unit/city attacks, founding, skipping units, ordinary production queue additions, purchases with standard currencies, research queues/free technologies, policies/policy branches, and readiness.
+
+Unmigrated entries are disabled: promotions/upgrades/disbanding, automation, nuclear attacks, group movement, diplomacy, religion, espionage, great-person selection, event popups, city population/tile/building management, variable purchases, and construction requiring a selected tile. Disabling an entry does not complete its migration; a full audit of mod entry points is also outstanding.
+
+Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`. Covers intent submission without confirmed-state mutations, request and observation-cursor recovery, legacy-protocol isolation, production/research/policy validation, and isolated execution. Real desktop and Android interaction flows still require separate acceptance.

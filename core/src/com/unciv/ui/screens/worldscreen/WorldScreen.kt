@@ -35,6 +35,8 @@ import com.unciv.logic.multiplayer.SimultaneousTurnOperations
 import com.unciv.logic.multiplayer.SimultaneousTurnReplay
 import com.unciv.logic.multiplayer.SimultaneousTurnClaims
 import com.unciv.logic.multiplayer.SimultaneousTurnStateAction
+import com.unciv.logic.multiplayer.AuthoritativeTurnSession
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.logic.multiplayer.chat.ChatWebSocket
 import com.unciv.logic.multiplayer.getAliveHumanPlayerIds
 import com.unciv.logic.multiplayer.storage.FileStorageRateLimitReached
@@ -182,6 +184,84 @@ class WorldScreen(
     private var simultaneousTurnOperationsRestored = !gameInfo.isSimultaneousTurnsMode()
     internal val isRestoringSimultaneousTurn: Boolean
         get() = !simultaneousTurnOperationsRestored && !viewingCiv.isSpectator && viewingCiv.playerId.isNotEmpty()
+
+    private var authoritativeTurnJob: Job? = null
+    private var authoritativeIntentPending = false
+    private val authoritativeFailures = ArrayList<String>()
+    internal val isWaitingForAuthorityConfirmation get() = gameInfo.isAuthoritativeTurnsClient() && authoritativeIntentPending
+    private val authorityOutbox by lazy {
+        game.onlineMultiplayer.multiplayerFiles.authoritativeTurnOutbox(gameInfo.gameId, viewingCiv.playerId)
+    }
+    private val authoritySession by lazy {
+        AuthoritativeTurnSession(gameInfo.gameId, viewingCiv.playerId, game.onlineMultiplayer.multiplayerServer, authorityOutbox)
+    }
+    val canSubmitAuthoritativeIntent: Boolean
+        get() = gameInfo.isAuthoritativeTurnsClient() && isPlayersTurn && simultaneousTurnOperationsRestored &&
+            !viewingCiv.isSpectator && !authoritativeIntentPending
+
+    fun submitAuthoritativeIntent(intent: TurnIntent): Boolean {
+        if (!canSubmitAuthoritativeIntent || game.worldScreen !== this || intent.civId != viewingCiv.civID) return false
+        try {
+            authoritySession.submit(intent.copy(turn = gameInfo.turns))
+        } catch (ex: Exception) {
+            Log.error("Could not persist an authoritative turn intent", ex)
+            ToastPopup("Could not save the action for retry".tr(), this, 4000)
+            return false
+        }
+        authoritativeIntentPending = true
+        shouldUpdate = true
+        return true
+    }
+
+    private fun startAuthoritativeTurnSession() {
+        gameInfo.authoritativeIntentSink = ::submitAuthoritativeIntent
+        authoritativeIntentPending = authorityOutbox.pending().isNotEmpty()
+        authoritativeTurnJob = Concurrency.run("AuthoritativeTurnSession") {
+            while (isActive) {
+                delay(500)
+                try {
+                    val update = authoritySession.synchronize()
+                    var replacing = false
+                    withGLContext {
+                        if (game.worldScreen !== this@WorldScreen) return@withGLContext
+                        authoritativeIntentPending = authorityOutbox.pending().isNotEmpty()
+                        simultaneousTurnOperationsRestored = true
+                        isPlayersTurn = viewingCiv.isAlive() && viewingCiv.civID !in update.gameInfo.playersFinishedThisTurn
+                        for (outcome in update.outcomes) {
+                            if (outcome.playerId == viewingCiv.playerId && !outcome.accepted)
+                                authoritativeFailures.add(outcome.reason)
+                        }
+                        if (update.revision != gameInfo.authoritativeRevision) {
+                            isPlayersTurn = false
+                            if (game.screen === this@WorldScreen && !hasOpenPopups()) {
+                                replacing = true
+                                update.gameInfo.isUpToDate = true
+                                startNewScreenJob(update.gameInfo, autoPlay, authorityFailures = authoritativeFailures.toList())
+                            }
+                        }
+                        if (!replacing && game.screen === this@WorldScreen && !hasOpenPopups() && authoritativeFailures.isNotEmpty()) {
+                            ToastPopup(authoritativeFailures.joinToString("\n") { it.tr() }, this@WorldScreen, 4000)
+                            authoritativeFailures.clear()
+                        }
+                        shouldUpdate = true
+                    }
+                    if (replacing) return@run
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    Log.error("Could not synchronize the authority checkpoint", ex)
+                    withGLContext {
+                        if (game.worldScreen === this@WorldScreen) {
+                            simultaneousTurnOperationsRestored = false
+                            isPlayersTurn = false
+                            shouldUpdate = true
+                        }
+                    }
+                    delay(2000)
+                }
+            }
+        }
+    }
     @Transient
     private var simultaneousTurnOperationUploadJob: Job? = null
     @Transient
@@ -230,7 +310,7 @@ class WorldScreen(
      *  on the turn-start save instead of trusting the client's final state. */
     private val simultaneousTurnStartSnapshot: GameInfo? =
         if (reusedSimultaneousTurn != null) reusedSimultaneousTurn.turnStart
-        else if (gameInfo.isSimultaneousTurnsMode()) {
+        else if (gameInfo.isSimultaneousTurnsMode() && !gameInfo.isAuthoritativeTurnsClient()) {
             gameInfo.clone()
         } else null
 
@@ -244,6 +324,7 @@ class WorldScreen(
         recordSimultaneousTurnOperations(type, listOf(payload))
 
     private fun recordSimultaneousTurnOperations(type: String, payloads: List<Any>) {
+        if (gameInfo.isAuthoritativeTurnsClient()) return
         if (!gameInfo.isSimultaneousTurnsMode()) return
         val playerId = viewingCiv.playerId
         if (playerId.isEmpty() || payloads.isEmpty()) return
@@ -288,12 +369,20 @@ class WorldScreen(
         if (gameInfo.isSimultaneousTurnsMode()) gameInfo.clone() else null
 
     fun runAndRecordSimultaneousGameStateChange(type: UnitActionType, action: () -> Unit) {
+        if (gameInfo.isAuthoritativeTurnsClient()) {
+            ToastPopup("Simultaneous turns (beta) does not support this action yet".tr(), this)
+            return
+        }
         val before = beginSimultaneousGameStateSnapshot(type)
         action()
         recordSimultaneousGameStateChange(type, before)
     }
 
     fun runAndRecordSimultaneousGameStateChange(action: SimultaneousTurnStateAction, block: () -> Unit) {
+        if (gameInfo.isAuthoritativeTurnsClient()) {
+            ToastPopup("Simultaneous turns (beta) does not support this action yet".tr(), this)
+            return
+        }
         val before = beginSimultaneousGameStateSnapshot(action)
         block()
         recordSimultaneousGameStateChange(action, before)
@@ -382,7 +471,7 @@ class WorldScreen(
 
     /** `true` when it's the player's turn unless he is a spectator */
     val canChangeState
-        get() = isPlayersTurn && !viewingCiv.isSpectator && simultaneousTurnOperationsRestored &&
+        get() = !gameInfo.isAuthoritativeTurnsClient() && isPlayersTurn && !viewingCiv.isSpectator && simultaneousTurnOperationsRestored &&
             !realtimeTurnRecoveryRequired && !realtimeTurnReplayBlocked
 
     val mapHolder = WorldMapHolder(this, gameInfo.tileMap)
@@ -534,6 +623,7 @@ class WorldScreen(
         if (gameInfo.gameParameters.isOnlineMultiplayer) {
             val gameId = gameInfo.gameId
             events.receive(MultiplayerGameUpdated::class, { it.preview.gameId == gameId }) {
+                if (gameInfo.isAuthoritativeTurnsClient()) return@receive
                 if (isNextTurnUpdateRunning()
                     || game.onlineMultiplayer.hasLatestGameState(gameInfo, it.preview)
                 ) return@receive
@@ -577,12 +667,15 @@ class WorldScreen(
             if (gameInfo.isPollingMode() && isPlayersTurn)
                 startPollingTimer()
             if (gameInfo.isSimultaneousTurnsMode()) {
-                simultaneousTurnOperationUploadJob = Concurrency.run("SimultaneousTurnOperationUpload") {
-                    simultaneousTurnOperationUploader.run()
+                if (gameInfo.isAuthoritativeTurnsClient()) startAuthoritativeTurnSession()
+                else {
+                    simultaneousTurnOperationUploadJob = Concurrency.run("SimultaneousTurnOperationUpload") {
+                        simultaneousTurnOperationUploader.run()
+                    }
+                    startSimultaneousTurnWatcher()
+                    startSimultaneousTurnClaimWatcher()
+                    restoreSimultaneousTurnOperations()
                 }
-                startSimultaneousTurnWatcher()
-                startSimultaneousTurnClaimWatcher()
-                restoreSimultaneousTurnOperations()
             }
 
             playerOnlineTimes[viewingCiv.civName] = System.currentTimeMillis()
@@ -599,6 +692,8 @@ class WorldScreen(
         resizeDeferTimer?.cancel()
         stopPollingTimer()
         simultaneousTurnOperationUploadJob?.cancel()
+        authoritativeTurnJob?.cancel()
+        if (game.worldScreen === this) gameInfo.authoritativeIntentSink = null
         simultaneousTurnRestoreJob?.cancel()
         realtimeTurnSyncJob?.cancel()
         simultaneousTurnWatcherJob?.cancel()
@@ -804,14 +899,14 @@ class WorldScreen(
 
         if (!hasOpenPopups() && !autoPlay.isAutoPlaying() && isPlayersTurn) {
             when {
-                viewingCiv.shouldShowDiplomaticVotingResults() ->
+                !gameInfo.isAuthoritativeTurnsClient() && viewingCiv.shouldShowDiplomaticVotingResults() ->
                     game.pushScreen { DiplomaticVoteResultScreen(gameInfo.diplomaticVictoryVotesCast, viewingCiv) }
                 !gameInfo.oneMoreTurnMode && (viewingCiv.isDefeated() || gameInfo.checkForVictory()) ->
                     game.pushScreen { VictoryScreen(this) }
-                hasPendingFreeGreatPerson() && !deferFreeGreatPersonPicker ->
+                !gameInfo.isAuthoritativeTurnsClient() && hasPendingFreeGreatPerson() && !deferFreeGreatPersonPicker ->
                     openGreatPersonPicker()
-                viewingCiv.popupAlerts.any() -> AlertPopup(this, viewingCiv.popupAlerts.first())
-                viewingCiv.tradeRequests.isNotEmpty() -> {
+                !gameInfo.isAuthoritativeTurnsClient() && viewingCiv.popupAlerts.any() -> AlertPopup(this, viewingCiv.popupAlerts.first())
+                !gameInfo.isAuthoritativeTurnsClient() && viewingCiv.tradeRequests.isNotEmpty() -> {
                     // In the meantime this became invalid, perhaps because we accepted previous trades
                     for (tradeRequest in viewingCiv.tradeRequests.toList())
                         if (!TradeEvaluation().isTradeValid(tradeRequest.trade, viewingCiv,
@@ -842,6 +937,10 @@ class WorldScreen(
     internal fun hasPendingFreeGreatPerson() = viewingCiv.greatPeople.freeGreatPeople > 0
 
     internal fun openGreatPersonPicker() {
+        if (gameInfo.isAuthoritativeTurnsClient()) {
+            ToastPopup("Simultaneous turns (beta) does not support this action yet".tr(), this)
+            return
+        }
         deferFreeGreatPersonPicker = false
         game.pushScreen { GreatPersonPickerScreen(this, viewingCiv) }
     }
@@ -1125,6 +1224,10 @@ class WorldScreen(
     /** Handles "I'm done" without blocking automatic passes or settlement retries. */
     internal fun finishTurnFromPlayer() {
         if (!isPlayersTurn || isNextTurnUpdateRunning() || restartVoteBlocksNextTurn()) return
+        if (gameInfo.isAuthoritativeTurnsClient()) {
+            submitAuthoritativeIntent(TurnIntent(civId = viewingCiv.civID, type = "turn.ready"))
+            return
+        }
         if (gameInfo.isSimultaneousTurnsMode()) finishSimultaneousTurn()
         else finishPollingTurn()
     }
@@ -1754,6 +1857,11 @@ class WorldScreen(
     }
 
     private fun updateAutoPlayStatusButton() {
+        if (gameInfo.isAuthoritativeTurnsClient()) {
+            statusButtons.autoPlayStatusButton = null
+            autoPlay.stopAutoPlay()
+            return
+        }
         if (statusButtons.autoPlayStatusButton == null) {
             if (game.settings.autoPlay.showAutoPlayButton)
                 statusButtons.autoPlayStatusButton = AutoPlayStatusButton(this, nextTurnButton)
@@ -1875,7 +1983,8 @@ private fun startNewScreenJob(
     gameInfo: GameInfo,
     autoPlay: AutoPlay,
     autosaveDisabled: Boolean = false,
-    settlementFailures: List<SimultaneousTurnFailedOperation> = emptyList()
+    settlementFailures: List<SimultaneousTurnFailedOperation> = emptyList(),
+    authorityFailures: List<String> = emptyList()
 ) {
     Concurrency.run {
         val newWorldScreen = try {
@@ -1897,6 +2006,10 @@ private fun startNewScreenJob(
                 && gameInfo.turns % UncivGame.Current.settings.turnsBetweenAutosaves == 0
         if (shouldAutoSave) {
             newWorldScreen.autoSave()
+        }
+
+        if (authorityFailures.isNotEmpty()) withGLContext {
+            ToastPopup(authorityFailures.joinToString("\n") { it.tr() }, newWorldScreen, 4000)
         }
 
         // Shown on the *new* screen: a popup opened on the screen being replaced would go away with it.

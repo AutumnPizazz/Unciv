@@ -171,7 +171,7 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
     }
 
     private fun updateButtons(construction: IConstruction?) {
-        if (!cityScreen.canChangeState) return
+        if (!cityScreen.canChangeState && !cityScreen.canSubmitAuthoritativeIntent) return
         /** [UniqueType.MayBuyConstructionsInPuppets] support - we need a buy button for civs that could buy items in puppets */
         if (cityView.isPuppet() && !cityView.hasMatchingUnique(UniqueType.MayBuyConstructionsInPuppets)) return
         buttonsTable.clear()
@@ -651,15 +651,21 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
     private fun isSelectedQueueEntry(): Boolean = selectedQueueEntry >= 0
 
     private fun cannotAddConstructionToQueue(construction: IConstruction): Boolean {
+        if (cityView.gameView.isAuthorityClient() && construction is Building && construction.hasCreateOneImprovementUnique()) return true
         val cityConstructions = cityView.constructions
         val queue = cityConstructions.constructionQueue // Read once for all the checks
-        return !cityScreen.canChangeState
+        return (!cityScreen.canChangeState && !cityScreen.canSubmitAuthoritativeIntent)
                 || cityView.isPuppet()
                 || !cityConstructions.canAddToQueue(construction, queue)
                 || construction is PerpetualConstruction && construction.name in queue
     }
 
     private fun addConstructionToQueue(construction: IConstruction) {
+        if (cityView.gameView.isAuthorityClient()) {
+            if (cityScreen.canSubmitAuthoritativeIntent && cityView.tryAddToQueue(construction.name))
+                cityScreen.game.popScreen()
+            return
+        }
         // Some evil person decided to double tap real fast - #4977
         if (cannotAddConstructionToQueue(construction))
             return

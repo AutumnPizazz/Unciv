@@ -50,6 +50,10 @@ enum class NextTurnAction(protected val text: String, val color: Color) {
         override fun isChoice(worldScreen: WorldScreen) =
             worldScreen.isNextTurnUpdateRunning()
     },
+    WaitingForAuthorityConfirmation("Waiting for action confirmation...", Color.GRAY) {
+        override fun isChoice(worldScreen: WorldScreen) = worldScreen.isWaitingForAuthorityConfirmation
+        override fun action(worldScreen: WorldScreen) = Unit
+    },
     RestoringSimultaneousTurn("Restoring turn actions...", Color.GRAY) {
         override fun isChoice(worldScreen: WorldScreen) = worldScreen.isRestoringSimultaneousTurn
     },
@@ -88,7 +92,7 @@ enum class NextTurnAction(protected val text: String, val color: Color) {
         override fun isChoice(worldScreen: WorldScreen) =
             worldScreen.selectedGameView.civView.shouldShowPolicyPicker()
         override fun action(worldScreen: WorldScreen) {
-            worldScreen.game.pushScreen { PolicyPickerScreen(worldScreen.selectedCiv, worldScreen.canChangeState) }
+            worldScreen.game.pushScreen { PolicyPickerScreen(worldScreen.selectedCiv, worldScreen.canChangeState || worldScreen.canSubmitAuthoritativeIntent) }
             worldScreen.selectedGameView.civView.tryDismissPolicyPicker()
         }
     },
@@ -196,6 +200,7 @@ enum class NextTurnAction(protected val text: String, val color: Color) {
 
         @Readonly
         private fun WorldScreen.canMoveAutomatedUnits(): Boolean {
+            if (gameInfo.isAuthoritativeTurnsClient()) return false
             if (selectedGameView.civView.isSpectator()) return false
             if (game.settings.automatedUnitsMoveOnTurnStart) return false
             if (selectedGameView.civView.hasMovedAutomatedUnitsThisTurn()) return false

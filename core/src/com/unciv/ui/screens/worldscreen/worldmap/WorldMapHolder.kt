@@ -1,5 +1,6 @@
 package com.unciv.ui.screens.worldscreen.worldmap
 
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.view.hasMovement
 import com.unciv.view.isAirUnit
 import com.unciv.view.isCivilian
@@ -272,6 +273,16 @@ class WorldMapHolder(
     }
 
     private fun onTileRightClicked(unitView: MapUnitView, tileView: TileView) {
+        if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+            if (!worldScreen.canSubmitAuthoritativeIntent) return
+            val target = tileView.position()
+            val attack = unitView.getAttackableEnemies().any { it.getTileToAttack() == tileView }
+            if (attack) worldScreen.submitAuthoritativeIntent(TurnIntent(
+                civId = unitView.civ().civID, type = "unit.attack", unitId = unitView.id, x = target.x, y = target.y
+            ))
+            else unitView.tryMoveToTile(tileView)
+            return
+        }
         if (unitView.getTile() == tileView) return
         removeUnitActionOverlay()
         selectedTile = tileView
@@ -366,6 +377,11 @@ class WorldMapHolder(
     }
 
     internal fun moveUnitToTargetTile(selectedUnits: List<MapUnitView>, targetTileView: TileView) {
+        if (worldScreen.gameInfo.isAuthoritativeTurnsClient()) {
+            if (selectedUnits.size == 1 && worldScreen.canSubmitAuthoritativeIntent)
+                selectedUnits.single().tryMoveToTile(targetTileView)
+            return
+        }
         // this can take a long time, because of the unit-to-tile calculation needed, so we put it in a different thread
         // THIS PART IS REALLY ANNOYING
         // So lets say you have 2 units you want to move in the same direction, right
@@ -650,7 +666,7 @@ class WorldMapHolder(
 
     private fun addTileOverlays(tileView: TileView, buttonDto: OverlayButtonData? = null) {
         val table = Table().apply { defaults().pad(10f) }
-        if (buttonDto != null && worldScreen.canChangeState)
+        if (buttonDto != null && (worldScreen.canChangeState || worldScreen.canSubmitAuthoritativeIntent && buttonDto is MoveHereOverlayButtonData))
             table.add(buttonDto.createButton(this))
 
         val unitList = ArrayList<MapUnitView>()

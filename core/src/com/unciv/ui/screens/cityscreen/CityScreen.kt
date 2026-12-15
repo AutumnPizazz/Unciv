@@ -82,6 +82,8 @@ class CityScreen(
 
     /** Toggles or adds/removes all state changing buttons */
     val canChangeState = GUI.isAllowedChangeState() && !isSpying
+    val canSubmitAuthoritativeIntent: Boolean
+        get() = !isSpying && cityView.isOwnedByViewer() && GUI.getWorldScreen().canSubmitAuthoritativeIntent
 
     // Clockwise from the top-left
 

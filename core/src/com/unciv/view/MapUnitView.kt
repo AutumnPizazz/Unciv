@@ -19,6 +19,7 @@ import com.unciv.logic.map.MapPathing
 import com.unciv.logic.map.mapunit.MapUnit
 import com.unciv.logic.map.mapunit.PossibleUpgrade
 import com.unciv.logic.map.mapunit.actions.UnitActions
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.logic.map.mapunit.actions.UnitActionsFromUniques
 import com.unciv.models.Counter
 import com.unciv.models.UnitActionConfirmation
@@ -70,6 +71,7 @@ class MapUnitView internal constructor(
     /** Performs a regular upgrade to [baseUnit] if [canUpgradeTo] allows it
      *  @return whether an upgrade was performed */
     fun tryUpgradeTo(baseUnit: BaseUnit): Boolean {
+        if (gameView.isAuthorityClient()) return false
         val upgrade = getPossibleUpgrades()
             .firstOrNull { it.upgradedUnit == baseUnit && unit.upgrade.canPerformUpgrade(it, isFree = false) }
             ?: return false
@@ -189,16 +191,19 @@ class MapUnitView internal constructor(
 
     // Actions
     fun trySwapMoveToTile(tileView: TileView, keepEscorting: Boolean = false): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.movement.swapMoveToTile(tileView.unwrap(), keepEscorting)
         return true
     }
     /** Clears the improvement queue of the tile this unit stands on. */
     fun tryStopWorkingOnImprovement(): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.getTile().stopWorkingOnImprovement()
         return true
     }
     /** Starts working on [improvement] on the tile this unit stands on, and queues [queuedImprovement] after it if given. */
     fun tryStartWorkingOnImprovement(improvement: TileImprovement, queuedImprovement: TileImprovement? = null): Boolean {
+        if (gameView.isAuthorityClient()) return false
         val tile = unit.getTile()
         tile.startWorkingOnImprovement(improvement, unit.civ, unit)
         if (queuedImprovement != null)
@@ -206,15 +211,19 @@ class MapUnitView internal constructor(
         return true
     }
     fun trySetInstanceName(name: String?): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(civId = unit.owner, type = "unit.rename", unitId = unit.id, name = name.orEmpty()))
+        if (submitted != null) return submitted
         unit.instanceName = name
         return true
     }
     fun tryAddPromotion(promotionName: String): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.promotions.addPromotion(promotionName)
         return true
     }
     /** Remembers this unit's promotions as the default for new units of its type built in the city it stands in. */
     fun trySaveDefaultPromotions(): Boolean {
+        if (gameView.isAuthorityClient()) return false
         val city = unit.currentTile.getCity() ?: return false
         city.unitShouldUseSavedPromotion[unit.baseUnit.name] = true
         city.unitToPromotions[unit.baseUnit.name] = unit.promotions
@@ -222,11 +231,13 @@ class MapUnitView internal constructor(
     }
     /** Notifies the owning civ about this unit - activating the notification shows the unit on the map */
     fun tryAddNotification(text: String, category: NotificationCategory, vararg notificationIcons: String): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.civ.addNotification(text, MapUnitAction(unit), category, *notificationIcons)
         return true
     }
     /** Ends any automation, including the destination of an automated road connection */
     fun tryStopAutomation(): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.automated = false
         unit.action = null
         unit.automatedRoadConnectionDestination = null
@@ -234,50 +245,59 @@ class MapUnitView internal constructor(
     }
     /** Starts an automated road connection from this unit's tile to [tileView] */
     fun tryStartRoadConnection(tileView: TileView): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.automatedRoadConnectionDestination = tileView.position()
         unit.action = Constants.connectRoadAction
         unit.automated = true
         return true
     }
     fun tryDisband(): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.disband()
         return true
     }
     fun tryResetAction(): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.action = null
         return true
     }
     fun tryHeadTowards(tileView: TileView): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.movement.headTowards(tileView.unwrap())
         return true
     }
     /** Swaps places with the unit on [tileView] - check [canSwapTo] first */
     fun trySwapMoveToTile(tileView: TileView): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.movement.swapMoveToTile(tileView.unwrap())
         return true
     }
     /** Performs the unit's pending action (moving, automation, etc.) if it has one */
     fun tryDoAction(): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.doAction()
         return true
     }
     fun trySetMoveToAction(tileView: TileView): Boolean {
+        if (gameView.isAuthorityClient()) return false
         val position = tileView.position()
         unit.action = "moveTo ${position.x},${position.y}"
         return true
     }
     /** Moves [unit] to [attackableTileView], handles siege setup, and returns `true` if an attack is still possible. */
     fun tryMovePreparingAttack(attackableTileView: AttackableTileView, tryHealPillage: Boolean = false): Boolean =
-        Battle.movePreparingAttack(MapUnitCombatant(unit), attackableTileView.unwrap(), tryHealPillage)
+        if (gameView.isAuthorityClient()) false else Battle.movePreparingAttack(MapUnitCombatant(unit), attackableTileView.unwrap(), tryHealPillage)
     /** Meant to be called only after all prerequisite checks (e.g. [tryMovePreparingAttack]) have been done. */
     fun attackOrNuke(attackableTileView: AttackableTileView): Battle.DamageDealt =
-        Battle.attackOrNuke(MapUnitCombatant(unit), attackableTileView.unwrap())
+        if (gameView.isAuthorityClient()) Battle.DamageDealt.None else Battle.attackOrNuke(MapUnitCombatant(unit), attackableTileView.unwrap())
     @Readonly fun mayUseNuke(targetTileView: TileView): Boolean = Nuke.mayUseNuke(MapUnitCombatant(unit), targetTileView.unwrap())
     fun tryNuke(targetTileView: TileView): Boolean {
+        if (gameView.isAuthorityClient()) return false
         Nuke.NUKE(MapUnitCombatant(unit), targetTileView.unwrap())
         return true
     }
     fun tryAirSweep(targetTileView: TileView): Boolean {
+        if (gameView.isAuthorityClient()) return false
         AirInterception.airSweep(MapUnitCombatant(unit), targetTileView.unwrap())
         return true
     }
@@ -291,11 +311,17 @@ class MapUnitView internal constructor(
             UnitActionModifiers.getActionPriority(unit, it.associatedUnique)) }.toList()
     /** Invokes the first enabled action of type [unitActionType], and matching [id] if given (see [UnitActionView.id])
      *  @return whether an action was invoked */
-    fun tryInvokeUnitAction(unitActionType: UnitActionType, id: String? = null): Boolean = UnitActions.invokeUnitAction(unit, unitActionType, id)
+    fun tryInvokeUnitAction(unitActionType: UnitActionType, id: String? = null): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(civId = unit.owner, type = "unit.action", unitId = unit.id,
+            name = unitActionType.name, names = if (id == null) arrayListOf() else arrayListOf(id)))
+        if (submitted != null) return submitted
+        return UnitActions.invokeUnitAction(unit, unitActionType, id)
+    }
     @Readonly fun canPillage(tile: TileView): Boolean = UnitActionsPillage.canPillage(unit, tile.unwrap())
     /** Invokes the first enabled [UnitActionType.TriggerUnique] action whose unique is of [uniqueType]
      *  @return whether an action was invoked */
     fun tryInvokeTriggerUniqueAction(uniqueType: UniqueType): Boolean {
+        if (gameView.isAuthorityClient()) return false
         val action = UnitActions.getUnitActions(unit, UnitActionType.TriggerUnique)
             .firstOrNull { it.action != null && it.associatedUnique?.type == uniqueType }?.action ?: return false
         action.invoke()
@@ -307,21 +333,27 @@ class MapUnitView internal constructor(
     @Readonly fun canUseUnitActionUnique(unique: Unique): Boolean = UnitActionModifiers.canUse(unit, unique)
     /** Triggers [unique] on this unit's tile, and applies its action side effects (movement cost, consuming the unit, etc.) */
     fun tryActivateUnitActionUnique(unique: Unique): Boolean {
+        if (gameView.isAuthorityClient()) return false
         UniqueTriggerActivation.triggerUnique(unique, unit.civ, unit = unit, tile = unit.currentTile)
         UnitActionModifiers.activateSideEffects(unit, unique)
         return true
     }
     fun tryFortifyIfCan(): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.fortifyIfCan()
         return true
     }
     fun tryMoveToTile(tileView: TileView): Boolean {
+        val submitted = submitAuthorityIntent(TurnIntent(civId = unit.owner, type = "unit.move", unitId = unit.id,
+            x = tileView.position().x, y = tileView.position().y))
+        if (submitted != null) return submitted
         unit.movement.moveToTile(tileView.unwrap())
         return true
     }
 
     /** @return whether [due] was set */
     fun setDue(value: Boolean): Boolean {
+        if (gameView.isAuthorityClient()) return false
         unit.due = value
         return true
     }

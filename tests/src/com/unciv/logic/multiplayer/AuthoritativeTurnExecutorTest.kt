@@ -14,6 +14,59 @@ import org.junit.runner.RunWith
 @RunWith(BaseTestRunner::class)
 class AuthoritativeTurnExecutorTest {
     @Test
+    fun executionCopiesCannotMutateCheckpointParametersOrNeutralRoadOwnership() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val originalRuleset = fixture.gameInfo.gameParameters.baseRuleset
+        val position = fixture.getTile(0, 0).position
+        val isolated = AuthoritativeTurnExecutor.copy(fixture.gameInfo)
+        isolated.gameParameters.baseRuleset = "Changed only in the execution copy"
+        isolated.getCivilization(civ.civID).neutralRoads.add(position)
+        assertEquals(originalRuleset, fixture.gameInfo.gameParameters.baseRuleset)
+        assertTrue(civ.neutralRoads.isEmpty())
+    }
+
+    @Test
+    fun skippingAUnitConfirmsItsDueFlagWithoutChangingTheClientsSelectionState() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val unit = fixture.addUnit("Warrior", civ, fixture.getTile(0, 0))
+        val skipped = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.action", unitId = unit.id, name = "Skip"
+        ))
+        assertTrue(skipped.reason, skipped.accepted)
+        assertTrue(unit.due)
+        assertEquals(false, skipped.gameInfo.getCivilization(civ.civID).units.getUnitById(unit.id)!!.due)
+    }
+
+    @Test
+    fun cityProductionResearchAndPolicyDecisionsUseTheConfirmedCivilization() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        civ.policies.freePolicies = 1
+        val city = fixture.addCity(civ, fixture.getTile(0, 0))
+        val research = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "tech.choose", names = arrayListOf("Pottery")
+        ))
+        assertTrue(research.reason, research.accepted)
+        val production = AuthoritativeTurnExecutor.execute(research.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "city.queue", cityId = city.id, name = "Warrior"
+        ))
+        assertTrue(production.reason, production.accepted)
+        val policy = AuthoritativeTurnExecutor.execute(production.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "policy.adopt", name = "Tradition"
+        ))
+        assertTrue(policy.reason, policy.accepted)
+        assertEquals(listOf("Pottery"), policy.gameInfo.getCivilization(civ.civID).tech.techsToResearch)
+        assertTrue("Warrior" in policy.gameInfo.getCivilization(civ.civID).cities.single().cityConstructions.constructionQueue)
+        assertTrue(policy.gameInfo.getCivilization(civ.civID).policies.isAdopted("Tradition"))
+        assertEquals(false, civ.policies.isAdopted("Tradition"))
+        assertTrue(civ.tech.techsToResearch.isEmpty())
+    }
+
+    @Test
     fun anUnaffordablePurchaseCannotSpendGoldOrCreateAUnit() {
         val fixture = TestGame().apply { makeHexagonalMap(4) }
         val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)

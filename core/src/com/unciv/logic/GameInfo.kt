@@ -1,5 +1,6 @@
 package com.unciv.logic
 
+import com.unciv.logic.multiplayer.TurnIntent
 import com.badlogic.gdx.Gdx
 import com.unciv.Constants
 import com.unciv.GUI
@@ -237,6 +238,14 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion 
     /** An isolated authority copy must not call UI recording or submit another network request. */
     @Transient
     var isExecutingAuthoritativeTurn = false
+
+    @Transient
+    var authoritativeIntentSink: ((TurnIntent) -> Boolean)? = null
+
+    @Transient
+    var authoritativeRevision = -1L
+
+    @Readonly fun isAuthoritativeTurnsClient() = gameParameters.authoritativeTurnsVersion == 3 && !isExecutingAuthoritativeTurn
 
     @Transient
     lateinit var ruleset: Ruleset

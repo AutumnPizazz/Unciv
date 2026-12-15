@@ -68,7 +68,7 @@ class UnitPresenter(private val unitTable: UnitTable, private val worldScreen: W
             nameLabelText = buildNameLabelText(unit)
             unitNameLabel.clearListeners()
             unitNameLabel.onClick {
-                if (!worldScreen.canChangeState) return@onClick
+                if (!worldScreen.canChangeState && !worldScreen.canSubmitAuthoritativeIntent) return@onClick
                 UnitRenamePopup(
                     screen = worldScreen,
                     unit = unit,
