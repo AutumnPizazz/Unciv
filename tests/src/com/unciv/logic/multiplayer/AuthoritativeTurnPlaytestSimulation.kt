@@ -157,6 +157,26 @@ class AuthoritativeTurnPlaytestSimulation {
         assertEquals(426, v3Response.statusCode())
         assertTrue(v3Response.body().contains("更新客户端") || v3Response.body().contains("updated client"))
 
+        val v3Game = servers[0].downloadGame(game.gameId).apply {
+            gameParameters.authoritativeTurnsVersion = 3
+        }
+        val v3SaveBody = JsonValue(JsonValue.ValueType.`object`).apply {
+            addChild("content", JsonValue(UncivFiles.gameInfoToString(v3Game, forceZip = true)))
+            addChild("preview", JsonValue(UncivFiles.gameInfoToString(v3Game.asPreview())))
+            addChild("lease", JsonValue(""))
+            addChild("roomCode", JsonValue(""))
+        }.toJson(JsonWriter.OutputType.json)
+        val v3SaveRequest = HttpRequest.newBuilder(URI("$url/simultaneous-turn-saves/${game.gameId}"))
+            .header("User-Agent", "UncivAuthorityPlaytest")
+            .header("Authorization", "Basic ${Base64Coder.encodeString("${players[0]}:$password")}")
+            .header("X-Unciv-Turn-Protocol", "2")
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(v3SaveBody))
+            .build()
+        val v3SaveResponse = HttpClient.newHttpClient().send(v3SaveRequest, HttpResponse.BodyHandlers.ofString())
+        assertEquals(426, v3SaveResponse.statusCode())
+        assertTrue(v3SaveResponse.body().contains("更新客户端") || v3SaveResponse.body().contains("updated client"))
+
         val finalA = servers[0].downloadAuthorityState(game.gameId)
         val finalB = servers[1].downloadAuthorityState(game.gameId)
         assertEquals(finalA.revision, finalB.revision)
@@ -186,7 +206,7 @@ class AuthoritativeTurnPlaytestSimulation {
             - 通过改名后移动、目标冲突拒绝、并发购兵身份唯一、丢失接收响应后重启、幂等重试、回合边界结算、跨回合迟到拒绝。
             - 请求共 ${finalA.latestSequence} 条；双方日志清空，检查点仅在回合边界更新。
             - 最终修订号 ${finalA.revision}，已分配序号 ${finalA.latestSequence}；两会话读取的完整检查点逐字一致。
-            - 旧 v3 协议请求返回 426 更新提醒。
+            - 旧 v3 权威请求与建房/存档请求均返回 426 更新提醒。
             - 未覆盖实际界面、独立桌面或 Android 进程、后台恢复及生产服务。
         """.trimIndent())
         File(directory, "clients/final.json").writeText(UncivFiles.gameInfoToString(finalGame))

@@ -1113,4 +1113,26 @@ class AuthoritativeTurnExecutorTest {
         assertFalse(civ.espionageManager.dismissedShouldMoveSpies)
     }
 
+
+    @Test
+    fun inPlaceExecutionUpdatesDeterministicClientStateAndRejectsWithoutLeakingState() {
+        val fixture = TestGame().apply { makeHexagonalMap(3) }
+        val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        civ.playerId = "player-a"
+        val unit = fixture.addUnit("Warrior", civ, fixture.getTile(0, 0))
+        val rejected = AuthoritativeTurnExecutor.executeInPlace(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.move", unitId = unit.id, x = 99, y = 99
+        ))
+        assertFalse(rejected.accepted)
+        assertEquals(fixture.getTile(0, 0), unit.currentTile)
+        assertEquals(null, unit.action)
+        assertFalse(fixture.gameInfo.isExecutingAuthoritativeTurn)
+        val accepted = AuthoritativeTurnExecutor.executeInPlace(fixture.gameInfo, "player-a", TurnIntent(
+            civId = civ.civID, type = "unit.rename", unitId = unit.id, name = "InPlace"
+        ))
+        assertTrue(accepted.reason, accepted.accepted)
+        assertEquals("InPlace", unit.instanceName)
+        assertFalse(fixture.gameInfo.isExecutingAuthoritativeTurn)
+    }
+
 }
