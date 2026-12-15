@@ -9,6 +9,10 @@ outline: [2, 2]
 
 - Added an experimental authoritative mode for simultaneous turns with limited actions.
 - The experimental mode now supports more diplomacy and great-person actions.
+- The experimental mode now supports religion, World Congress votes, and event popups.
+- The experimental mode now supports mod unit actions.
+- The experimental mode now supports automatic timeout and rollback.
+- Simultaneous turns reduce idle checkpoint transfers.
 - Fixed unit actions being recorded twice in simultaneous turns.
 - Windows releases no longer include a ZIP package, only MSI.
 - Android package extension is now lowercase .apk.
