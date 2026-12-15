@@ -56,7 +56,7 @@ object UnitActionsFromUniques {
             UniqueTarget.UnitActionModifier
         ) == true }
         val foundAction = {
-            if (unit.civ.playerType != PlayerType.AI)
+            if (unit.civ.playerType != PlayerType.AI && !unit.civ.gameInfo.isExecutingAuthoritativeTurn)
                 UncivGame.Current.settings.addCompletedTutorialTask("Found city")
             // Get the city to be able to change it into puppet, for modding.
             val city = unit.civ.addCity(tile.position, unit)
@@ -204,6 +204,7 @@ object UnitActionsFromUniques {
     }
 
     private fun recordSimultaneousUnitAction(unit: MapUnit) {
+        if (unit.civ.gameInfo.isExecutingAuthoritativeTurn) return
         if (!unit.civ.gameInfo.isSimultaneousTurnsMode()) return
         UncivGame.Current.worldScreen?.recordSimultaneousTurnOperation(
             "unit.action",

@@ -20,3 +20,11 @@ Each room has one authoritative game state. Players submit intents with unique r
 4. Two-client acceptance: concurrent requests, reconnect, authority takeover, late requests across turns and identical final checkpoints. Run existing multiplayer regressions, builds and documentation checks.
 
 Commit each stage after its checks pass. Commit server changes separately in the private repository; the client repository does not track server source. Record only acceptance conclusions, commands and remaining limitations.
+
+## Stage 1 acceptance
+
+The core executor supports unit rename, movement, founding, combat, city purchases, and readiness. It validates control, turn, purchasing eligibility, and funds, and executes on an isolated copy. Rejections preserve the original checkpoint. Existing multiplayer entry points do not use this executor yet.
+
+Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurnExecutorTest' --tests 'com.unciv.logic.multiplayer.SimultaneousTurnOperationsTest'`.
+
+Passed: rename followed by movement; unique unit identities after ordered purchases and serialization; isolated settler consumption; further actions after combat; rejection of unauthorized and late requests; no effects from unaffordable purchases; exactly one turn advance after readiness. Network behavior, authority takeover, and actual UI flows remain outside this stage.

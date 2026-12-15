@@ -40,7 +40,7 @@ object UnitActions {
             ?.action ?: return false
         val invokeAction = {
             val worldScreen = com.unciv.UncivGame.Current.worldScreen
-            if (worldScreen != null)
+            if (worldScreen != null && !unit.civ.gameInfo.isExecutingAuthoritativeTurn)
                 worldScreen.runAndRecordSimultaneousGameStateChange(unitActionType) { internalAction.invoke() }
             else internalAction.invoke()
         }
@@ -175,6 +175,7 @@ object UnitActions {
     }
 
     private fun recordSimultaneousUnitAction(unit: MapUnit) {
+        if (unit.civ.gameInfo.isExecutingAuthoritativeTurn) return
         GUI.getWorldScreen().recordSimultaneousTurnOperation(
             "unit.action",
             SimultaneousTurnUnitActionResult(

@@ -234,6 +234,10 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion 
     @Transient
     var isUpToDate = false
 
+    /** An isolated authority copy must not call UI recording or submit another network request. */
+    @Transient
+    var isExecutingAuthoritativeTurn = false
+
     @Transient
     lateinit var ruleset: Ruleset
 
