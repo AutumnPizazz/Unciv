@@ -234,7 +234,7 @@ public class TextureArraySpriteBatch implements Batch {
         int len = size * 6;
         short[] indices = new short[len];
         short j = 0;
-        for (int i = 0; i < len; i += 6, j += 4) {
+        for (int i = 0; i < len; i += 6, j = (short)(j + 4)) {
             indices[i] = j;
             indices[i + 1] = (short)(j + 1);
             indices[i + 2] = (short)(j + 2);
