@@ -31,7 +31,7 @@ class AuthoritativeTurnClientTest {
     @Test
     fun authoritativeRoomsRequireOnlineSimultaneousMode() {
         val fixture = TestGame()
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         assertThrows(UncivShowableException::class.java) {
             runBlocking { UncivGame.Current.loadGame(fixture.gameInfo) }
         }
@@ -43,7 +43,7 @@ class AuthoritativeTurnClientTest {
         val fixture = TestGame().apply { makeHexagonalMap(3) }
         val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
         val unit = fixture.addUnit("Warrior", civ, fixture.getTile(0, 0))
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         val received = ArrayList<TurnIntent>()
         fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
         val view = GameView(fixture.gameInfo, civ).getMapUnitView(unit)
@@ -66,7 +66,7 @@ class AuthoritativeTurnClientTest {
         val city = fixture.addCity(civ, fixture.getTile(0, 0))
         val unit = fixture.addUnit("Warrior", civ, fixture.getTile(0, 0))
         val worker = fixture.addUnit("Worker", civ, fixture.getTile(1, 0))
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         val received = ArrayList<TurnIntent>()
         fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
         val gameView = GameView(fixture.gameInfo, civ)
@@ -115,7 +115,7 @@ class AuthoritativeTurnClientTest {
         val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
         val city = fixture.addCity(civ, fixture.getTile(0, 0))
         civ.addGold(1000)
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         val received = ArrayList<TurnIntent>()
         fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
         val cityView = GameView(fixture.gameInfo, civ).getCityView(city)
@@ -135,7 +135,7 @@ class AuthoritativeTurnClientTest {
         val fixture = TestGame().apply { makeHexagonalMap(4) }
         val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
         val city = fixture.addCity(civ, fixture.getTile(0, 0))
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         val received = ArrayList<TurnIntent>()
         fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
         val view = GameView(fixture.gameInfo, civ)
@@ -155,7 +155,7 @@ class AuthoritativeTurnClientTest {
         val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
         val city = fixture.addCity(civ, fixture.getTile(0, 0))
         civ.addGold(1000)
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         val received = ArrayList<TurnIntent>()
         fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
         val gameView = GameView(fixture.gameInfo, civ)
@@ -266,7 +266,7 @@ class AuthoritativeTurnClientTest {
         val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
         val city = fixture.addCity(civ, fixture.getTile(0, 0))
         val spy = civ.espionageManager.addSpy()
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         val received = ArrayList<TurnIntent>()
         fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
         val view = GameView(fixture.gameInfo, civ)
@@ -289,7 +289,7 @@ class AuthoritativeTurnClientTest {
         val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
         val city = fixture.addCity(civ, fixture.getTile(0, 0))
         val bomber = fixture.addUnit("Bomber", civ, fixture.getTile(0, 0))
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         val received = ArrayList<TurnIntent>()
         fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
         val gameView = GameView(fixture.gameInfo, civ)
@@ -319,7 +319,7 @@ class AuthoritativeTurnClientTest {
         val egypt = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
         rome.diplomacy[egypt.civID] = DiplomacyManager(rome, egypt.civID).apply { diplomaticStatus = com.unciv.logic.civilization.diplomacy.DiplomaticStatus.Peace }
         egypt.diplomacy[rome.civID] = DiplomacyManager(egypt, rome.civID).apply { diplomaticStatus = com.unciv.logic.civilization.diplomacy.DiplomaticStatus.Peace }
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         val received = ArrayList<TurnIntent>()
         fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
         val view = GameView(fixture.gameInfo, rome)
@@ -346,22 +346,7 @@ class AuthoritativeTurnClientTest {
     }
 
     @Test
-    fun publishedOutcomeCursorSurvivesReplacingTheClientSession() {
-        val directory = FileHandle(File(System.getProperty("user.home"), "tmp/Unciv/authority-tests/${UUID.randomUUID()}"))
-        try {
-            val outbox = AuthoritativeTurnOutbox(directory)
-            assertEquals(0L, outbox.lastObservedSequence())
-            outbox.advanceCursor(4)
-            outbox.advanceCursor(5)
-            assertEquals(5L, AuthoritativeTurnOutbox(directory).lastObservedSequence())
-            assertEquals(emptyList<TurnIntent>(), outbox.pending())
-        } finally {
-            directory.deleteDirectory()
-        }
-    }
-
-    @Test
-    fun queuedRequestsSurviveRestartWithTheirOriginalIdentityUntilAnOutcomeIsPublished() {
+    fun queuedRequestsSurviveRestartWithTheirOriginalIdentityUntilConfirmedByRequestId() {
         val directory = FileHandle(File(System.getProperty("user.home"), "tmp/Unciv/authority-tests/${UUID.randomUUID()}"))
         try {
             val outbox = AuthoritativeTurnOutbox(directory)
@@ -369,7 +354,7 @@ class AuthoritativeTurnClientTest {
             val second = outbox.enqueue(TurnIntent(type = "unit.move", x = 1))
             val restarted = AuthoritativeTurnOutbox(directory)
             assertEquals(listOf(first, second), restarted.pending())
-            restarted.confirm(TurnIntentOutcome(requestId = first.requestId, accepted = false, reason = "Rejected"))
+            assertTrue(restarted.confirm(first.requestId))
             assertEquals(listOf(second), AuthoritativeTurnOutbox(directory).pending())
         } finally {
             directory.deleteDirectory()
@@ -380,7 +365,7 @@ class AuthoritativeTurnClientTest {
         val fixture = TestGame().apply { makeHexagonalMap(4) }
         val civ = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
         fixture.addCity(civ, fixture.getTile(0, 0))
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         val received = ArrayList<TurnIntent>()
         fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
         val view = GameView(fixture.gameInfo, civ).civView
@@ -419,7 +404,7 @@ class AuthoritativeTurnClientTest {
         baseUnit.strength = 1
         val envoy = fixture.addUnit(baseUnit.name, civ, fixture.getTile(0, 0))
         civ.policies.shouldOpenPolicyPicker = true
-        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 3
+        fixture.gameInfo.gameParameters.authoritativeTurnsVersion = 4
         val received = ArrayList<TurnIntent>()
         fixture.gameInfo.authoritativeIntentSink = { received.add(it) }
         val gameView = GameView(fixture.gameInfo, civ)
@@ -452,7 +437,7 @@ class AuthoritativeTurnClientTest {
             simultaneousTurns = true
             authoritativeTurnsVersion = 0
         }, MapParameters())
-        assertEquals(3, GameSetupInfo(legacy).gameParameters.authoritativeTurnsVersion)
+        assertEquals(4, GameSetupInfo(legacy).gameParameters.authoritativeTurnsVersion)
         val sequential = GameSetupInfo(GameParameters().apply {
             isOnlineMultiplayer = true
             authoritativeTurnsVersion = 0

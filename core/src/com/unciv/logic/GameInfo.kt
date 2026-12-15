@@ -245,7 +245,13 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion 
     @Transient
     var authoritativeRevision = -1L
 
-    @Readonly fun isAuthoritativeTurnsClient() = gameParameters.authoritativeTurnsVersion == 3 && !isExecutingAuthoritativeTurn
+    /** Last intent sequence applied to this local copy. */
+    @Transient
+    var authoritativeSequence = 0L
+
+    @Readonly fun isAuthoritativeTurnsClient() =
+        gameParameters.authoritativeTurnsVersion == com.unciv.models.metadata.GameParameters.AUTHORITATIVE_TURNS_VERSION &&
+            !isExecutingAuthoritativeTurn
 
     @Transient
     lateinit var ruleset: Ruleset

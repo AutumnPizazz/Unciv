@@ -36,6 +36,7 @@ import com.unciv.logic.multiplayer.SimultaneousTurnReplay
 import com.unciv.logic.multiplayer.SimultaneousTurnClaims
 import com.unciv.logic.multiplayer.SimultaneousTurnStateAction
 import com.unciv.logic.multiplayer.AuthoritativeTurnSession
+import com.unciv.logic.multiplayer.AuthoritativeTurnUpdated
 import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.logic.multiplayer.chat.ChatWebSocket
 import com.unciv.logic.multiplayer.getAliveHumanPlayerIds
@@ -111,8 +112,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import yairm210.purity.annotations.Readonly
@@ -188,16 +191,21 @@ class WorldScreen(
     private var authoritativeTurnJob: Job? = null
     private var authoritativeIntentPending = false
     private val authoritativeFailures = ArrayList<String>()
+    private val authoritativeWake = Channel<Unit>(Channel.CONFLATED)
+    @Volatile
+    private var pendingAuthoritativeReplacement: GameInfo? = null
+    private var pendingAuthorityFailures: List<String> = emptyList()
     internal val isWaitingForAuthorityConfirmation get() = gameInfo.isAuthoritativeTurnsClient() && authoritativeIntentPending
     private val authorityOutbox by lazy {
         game.onlineMultiplayer.multiplayerFiles.authoritativeTurnOutbox(gameInfo.gameId, viewingCiv.playerId)
     }
     private val authoritySession by lazy {
-        AuthoritativeTurnSession(gameInfo.gameId, viewingCiv.playerId, game.onlineMultiplayer.multiplayerServer, authorityOutbox)
+        AuthoritativeTurnSession(gameInfo.gameId, viewingCiv.playerId, game.onlineMultiplayer.multiplayerServer,
+            authorityOutbox, gameInfo)
     }
     val canSubmitAuthoritativeIntent: Boolean
         get() = gameInfo.isAuthoritativeTurnsClient() && isPlayersTurn && simultaneousTurnOperationsRestored &&
-            !viewingCiv.isSpectator && !authoritativeIntentPending
+            !viewingCiv.isSpectator && viewingCiv.civID !in gameInfo.playersFinishedThisTurn
 
     fun submitAuthoritativeIntent(intent: TurnIntent): Boolean {
         if (!canSubmitAuthoritativeIntent || game.worldScreen !== this || intent.civId != viewingCiv.civID) return false
@@ -209,6 +217,7 @@ class WorldScreen(
             return false
         }
         authoritativeIntentPending = true
+        authoritativeWake.trySend(Unit)
         shouldUpdate = true
         return true
     }
@@ -216,33 +225,41 @@ class WorldScreen(
     private fun startAuthoritativeTurnSession() {
         gameInfo.authoritativeIntentSink = ::submitAuthoritativeIntent
         authoritativeIntentPending = authorityOutbox.pending().isNotEmpty()
+        events.receive(AuthoritativeTurnUpdated::class, { it.gameId == gameInfo.gameId }) {
+            authoritativeWake.trySend(Unit)
+        }
         authoritativeTurnJob = Concurrency.run("AuthoritativeTurnSession") {
             while (isActive) {
-                delay(500)
                 try {
-                    val update = authoritySession.synchronize()
+                    val fetched = authoritySession.fetch()
                     var replacing = false
                     withGLContext {
                         if (game.worldScreen !== this@WorldScreen) return@withGLContext
+                        val update = authoritySession.apply(fetched)
+                        val currentScreen = game.screen
                         authoritativeIntentPending = authorityOutbox.pending().isNotEmpty()
                         simultaneousTurnOperationsRestored = true
-                        isPlayersTurn = viewingCiv.isAlive() && viewingCiv.civID !in update.gameInfo.playersFinishedThisTurn
-                        for (outcome in update.outcomes) {
-                            if (outcome.playerId == viewingCiv.playerId && !outcome.accepted)
-                                authoritativeFailures.add(outcome.reason)
-                        }
-                        val currentScreen = game.screen
-                        val screenRestoreFactory = (currentScreen as? AuthoritativeRestorableScreen)
-                            ?.createAuthoritativeRestore()
-                        if (update.revision != gameInfo.authoritativeRevision) {
+                        for (failure in update.failures) authoritativeFailures.add(failure)
+                        if (update.replaced) {
                             isPlayersTurn = false
+                            val screenRestoreFactory = (currentScreen as? AuthoritativeRestorableScreen)
+                                ?.createAuthoritativeRestore()
                             if (currentScreen === this@WorldScreen && !hasOpenPopups() || screenRestoreFactory != null) {
                                 replacing = true
                                 update.gameInfo.isUpToDate = true
                                 startNewScreenJob(update.gameInfo, autoPlay,
                                     authorityFailures = authoritativeFailures.toList(),
                                     screenRestoreFactory = screenRestoreFactory)
+                                authoritativeFailures.clear()
+                            } else {
+                                pendingAuthoritativeReplacement = update.gameInfo
+                                pendingAuthorityFailures = authoritativeFailures.toList()
+                                authoritativeFailures.clear()
                             }
+                        } else {
+                            isPlayersTurn = viewingCiv.isAlive() && viewingCiv.civID !in gameInfo.playersFinishedThisTurn
+                            if (currentScreen is CityScreen && !currentScreen.hasOpenPopups()) currentScreen.updateAsync()
+                            shouldUpdate = true
                         }
                         if (!replacing && authoritativeFailures.isNotEmpty()) {
                             val targetScreen = when {
@@ -255,13 +272,14 @@ class WorldScreen(
                                 authoritativeFailures.clear()
                             }
                         }
-                        shouldUpdate = true
+                        if (replacing) return@withGLContext
+                        if (update.canSettleLocally) authoritativeWake.trySend(Unit)
                     }
-                    if (replacing) return@run
+                    if (replacing || pendingAuthoritativeReplacement != null) return@run
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
-                    Log.error("Could not synchronize the authority checkpoint", ex)
+                    Log.error("Could not synchronize the authority turn stream", ex)
                     withGLContext {
                         if (game.worldScreen === this@WorldScreen) {
                             simultaneousTurnOperationsRestored = false
@@ -270,7 +288,9 @@ class WorldScreen(
                         }
                     }
                     delay(2000)
+                    continue
                 }
+                withTimeoutOrNull(2000L) { authoritativeWake.receive() }
             }
         }
     }
@@ -910,7 +930,7 @@ class WorldScreen(
         }
 
         if (!hasOpenPopups() && !autoPlay.isAutoPlaying() && isPlayersTurn &&
-            (!gameInfo.isAuthoritativeTurnsClient() || canSubmitAuthoritativeIntent)) {
+            (!gameInfo.isAuthoritativeTurnsClient() || (canSubmitAuthoritativeIntent && !authoritativeIntentPending))) {
             when {
                 viewingCiv.shouldShowDiplomaticVotingResults() ->
                     game.pushScreen { DiplomaticVoteResultScreen(gameInfo.diplomaticVictoryVotesCast, viewingCiv) }
@@ -1916,6 +1936,19 @@ class WorldScreen(
     }
 
     override fun render(delta: Float) {
+        pendingAuthoritativeReplacement?.let { replacement ->
+            val currentScreen = game.screen
+            val screenRestoreFactory = (currentScreen as? AuthoritativeRestorableScreen)?.createAuthoritativeRestore()
+            if (currentScreen === this && !hasOpenPopups() || screenRestoreFactory != null) {
+                pendingAuthoritativeReplacement = null
+                val failures = pendingAuthorityFailures.toList()
+                pendingAuthorityFailures = emptyList()
+                replacement.isUpToDate = true
+                startNewScreenJob(replacement, autoPlay, authorityFailures = failures,
+                    screenRestoreFactory = screenRestoreFactory)
+                return
+            }
+        }
         //  This is so that updates happen in the MAIN THREAD, where there is a GL Context,
         //    otherwise images will not load properly!
         if (shouldUpdate && resizeDeferTimer == null) {

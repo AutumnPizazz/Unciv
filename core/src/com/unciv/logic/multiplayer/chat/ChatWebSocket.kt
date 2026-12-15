@@ -256,12 +256,16 @@ object ChatWebSocket {
                                 && currentGameInfo.gameId == response.gameId
                                 && currentGameInfo.gameParameters.isOnlineMultiplayer
                             ) {
-                                Concurrency.run("GameUpdatedRefresh") {
-                                    try {
-                                        val preview = UncivGame.Current.onlineMultiplayer
-                                            .multiplayerServer.tryDownloadGamePreview(response.gameId)
-                                        EventBus.send(MultiplayerGameUpdated("", preview))
-                                    } catch (_: Exception) { }
+                                if (currentGameInfo.isAuthoritativeTurnsClient()) {
+                                    EventBus.send(com.unciv.logic.multiplayer.AuthoritativeTurnUpdated(response.gameId))
+                                } else {
+                                    Concurrency.run("GameUpdatedRefresh") {
+                                        try {
+                                            val preview = UncivGame.Current.onlineMultiplayer
+                                                .multiplayerServer.tryDownloadGamePreview(response.gameId)
+                                            EventBus.send(MultiplayerGameUpdated("", preview))
+                                        } catch (_: Exception) { }
+                                    }
                                 }
                             }
                         }

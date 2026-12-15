@@ -63,11 +63,7 @@ class MultiplayerServer private constructor(
             serverStorage().authorityRequest(gameId, "?after=$after&revision=$knownRevision", "GET"))
 
     suspend fun submitTurnIntent(gameId: String, intent: TurnIntent): TurnIntentEntry =
-        json().fromJson(TurnIntentEntry::class.java, serverStorage().authorityRequest(gameId, "/intents", "POST", json().toJson(intent)))
-
-    suspend fun enableAuthoritativeTurns(gameId: String) {
-        serverStorage().authorityRequest(gameId, "/enable", "POST")
-    }
+        json().fromJson(TurnIntentEntry::class.java, serverStorage().authorityIntentRequest(gameId, json().toJson(intent)))
 
     suspend fun acquireAuthorityLease(gameId: String): String? = try {
         serverStorage().authorityRequest(gameId, "/lease", "POST")
@@ -162,8 +158,8 @@ class MultiplayerServer private constructor(
      */
     suspend fun uploadGame(gameInfo: GameInfo, withPreview: Boolean, roomCode: String? = null) {
         if (gameInfo.isSimultaneousTurnsMode()) {
-            if (gameInfo.gameParameters.authoritativeTurnsVersion == 3 &&
-                (!checkServerStatus() || getFeatureSet().authoritativeTurnsVersion != 3))
+            if (gameInfo.gameParameters.authoritativeTurnsVersion == com.unciv.models.metadata.GameParameters.AUTHORITATIVE_TURNS_VERSION &&
+                (!checkServerStatus() || getFeatureSet().authoritativeTurnsVersion != com.unciv.models.metadata.GameParameters.AUTHORITATIVE_TURNS_VERSION))
                 throw UncivShowableException("The server does not support authoritative turn synchronization")
             check(withPreview)
             if (roomCode.isNullOrBlank()) throw MultiplayerRoomCodeException()

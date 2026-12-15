@@ -83,7 +83,7 @@ object AuthoritativePerformanceBenchmark {
                 this.players = chosen
                 isOnlineMultiplayer = true
                 simultaneousTurns = true
-                authoritativeTurnsVersion = 3
+                authoritativeTurnsVersion = 4
             },
             MapParameters().apply {
                 type = MapType.pangaea
@@ -144,8 +144,12 @@ object AuthoritativePerformanceBenchmark {
         val previewString = previewJson
         val parseMs = medianMs { UncivFiles.gameInfoFromString(savedGame) }
         val parsed = UncivFiles.gameInfoFromString(savedGame)
-        val executed = AuthoritativeTurnExecutor.execute(parsed, playerId, intent)
+        val executed = AuthoritativeTurnExecutor.executeInPlace(parsed, playerId, intent)
         check(executed.accepted) { "benchmark intent rejected: ${executed.reason}" }
+        val inPlaceMs = medianMs {
+            val result = AuthoritativeTurnExecutor.executeInPlace(parsed, playerId, intent)
+            check(result.accepted)
+        }
         val executeMs = medianMs {
             val result = AuthoritativeTurnExecutor.execute(parsed, playerId, intent)
             check(result.accepted)
@@ -166,9 +170,10 @@ object AuthoritativePerformanceBenchmark {
             appendLine("- 规模：$totalTiles 地块，$totalCities 城市，$totalUnits 单位")
             appendLine("- 检查点 JSON：${"%,d".format(plainBytes)} 字节；压缩存档：${"%,d".format(zippedBytes)} 字节；预览：${"%,d".format(previewBytes)} 字节")
             appendLine(String.format(Locale.ROOT, "- 客户端解析压缩存档（含 setTransients，中位数）：%.2f ms", parseMs))
-            appendLine(String.format(Locale.ROOT, "- 权威执行单条改名意图（含 JSON 隔离副本，中位数）：%.2f ms", executeMs))
-            appendLine(String.format(Locale.ROOT, "- 执行并发布检查点/预览序列化（中位数）：%.2f ms", commitMs))
-            appendLine("- 空闲轮询：已知修订号一致时省略 ${"%,d".format(plainBytes)} 字节检查点正文（仅保留小型结果/待处理元数据）")
+            appendLine(String.format(Locale.ROOT, "- 确定性客户端原位应用单条意图（无整档克隆，中位数）：%.2f ms", inPlaceMs))
+            appendLine(String.format(Locale.ROOT, "- JSON 隔离副本执行单条意图（回合结算/测试路径，中位数）：%.2f ms", executeMs))
+            appendLine(String.format(Locale.ROOT, "- 执行并发布检查点/预览序列化（仅回合边界，中位数）：%.2f ms", commitMs))
+            appendLine("- 普通意图：服务端只追加小意图行并推送，客户端按序列号原位应用；已知修订号读取省略 ${"%,d".format(plainBytes)} 字节检查点正文。")
             appendLine("- 说明：数据来自当前开发机 JVM 基准工具，不是 CI 门槛；首次解析与 GC 会影响单次抖动。")
         }
         println(report)

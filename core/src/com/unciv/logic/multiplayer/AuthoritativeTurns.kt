@@ -88,21 +88,16 @@ data class TurnIntentEntry(
     val intent: TurnIntent = TurnIntent()
 )
 
-data class TurnIntentOutcome(
-    val sequence: Long = 0,
-    val requestId: String = "",
-    val playerId: String = "",
-    val accepted: Boolean = false,
-    val reason: String = ""
-)
-
-/** Full save and queue cursor are published atomically; revision fences competing authorities. */
+/** Ordered intent feed for one current turn; the checkpoint content changes only at turn boundaries. */
 data class AuthoritativeTurnState(
     val revision: Long = 0,
-    val processedSequence: Long = 0,
+    val turn: Int = 0,
+    val checkpointSequence: Long = 0,
+    val latestSequence: Long = 0,
     val content: String = "",
-    val pending: ArrayList<TurnIntentEntry> = ArrayList(),
-    val outcomes: ArrayList<TurnIntentOutcome> = ArrayList()
+    val intents: ArrayList<TurnIntentEntry> = ArrayList(),
+    val readyPlayers: ArrayList<String> = ArrayList(),
+    val canSettle: Boolean = false
 )
 
 data class TurnIntentExecution(val gameInfo: GameInfo, val accepted: Boolean, val reason: String = "")
@@ -111,26 +106,50 @@ data class TurnCheckpointPublication(
     val lease: String = "",
     val revision: Long = 0,
     val sequence: Long = 0,
-    val accepted: Boolean = false,
-    val reason: String = "",
     val content: String = "",
     val preview: String = ""
 )
 
 /** Executes exclusively on an isolated authoritative copy. Unexpected engine failures stay visible. */
 object AuthoritativeTurnExecutor {
+    /** Isolated-copy entry used by tests and settlement helpers. */
     fun execute(checkpoint: GameInfo, playerId: String, intent: TurnIntent): TurnIntentExecution {
-        if (intent.turn != checkpoint.turns) return TurnIntentExecution(checkpoint, false, "This request belongs to a different turn")
-        val sourceCiv = checkpoint.getCivilizationOrNull(intent.civId)
-        if (sourceCiv == null || sourceCiv.playerId != playerId || !sourceCiv.isHuman() || sourceCiv.isSpectator || sourceCiv.isDefeated())
-            return TurnIntentExecution(checkpoint, false, "You cannot control this civilization")
-        if (sourceCiv.civID in checkpoint.playersFinishedThisTurn)
-            return TurnIntentExecution(checkpoint, false, "You have already finished this turn")
         val working = copy(checkpoint)
+        val result = executeInternal(working, playerId, intent)
+        working.isExecutingAuthoritativeTurn = false
+        return if (result.accepted) result else TurnIntentExecution(checkpoint, false, result.reason)
+    }
+
+    /** Deterministic client entry: apply one ordered intent directly to the live local state. */
+    fun executeInPlace(gameInfo: GameInfo, playerId: String, intent: TurnIntent): TurnIntentExecution {
+        val previous = gameInfo.isExecutingAuthoritativeTurn
+        gameInfo.isExecutingAuthoritativeTurn = true
+        try {
+            return executeInternal(gameInfo, playerId, intent)
+        } finally {
+            gameInfo.isExecutingAuthoritativeTurn = previous
+        }
+    }
+
+    /** Turn-boundary settlement: AI and turn transitions run once on an isolated copy. */
+    fun settleTurn(checkpoint: GameInfo): GameInfo {
+        val working = copy(checkpoint)
+        working.nextTurnPolling()
+        working.isExecutingAuthoritativeTurn = false
+        return working
+    }
+
+    private fun executeInternal(working: GameInfo, playerId: String, intent: TurnIntent): TurnIntentExecution {
+        if (intent.turn != working.turns) return TurnIntentExecution(working, false, "This request belongs to a different turn")
+        val sourceCiv = working.getCivilizationOrNull(intent.civId)
+        if (sourceCiv == null || sourceCiv.playerId != playerId || !sourceCiv.isHuman() || sourceCiv.isSpectator || sourceCiv.isDefeated())
+            return TurnIntentExecution(working, false, "You cannot control this civilization")
+        if (sourceCiv.civID in working.playersFinishedThisTurn)
+            return TurnIntentExecution(working, false, "You have already finished this turn")
         val civ = working.getCivilization(intent.civId)
         val unit = civ.units.getUnitById(intent.unitId)
         val city = civ.cities.firstOrNull { it.id == intent.cityId }
-        fun rejected(reason: String) = TurnIntentExecution(checkpoint, false, reason)
+        fun rejected(reason: String) = TurnIntentExecution(working, false, reason)
         fun resolveConstruction(name: String): IConstruction? =
             working.ruleset.buildings[name] ?: working.ruleset.units[name]
                 ?: PerpetualConstruction.getConstruction(name, working.ruleset)
@@ -151,14 +170,14 @@ object AuthoritativeTurnExecutor {
         }
         when (intent.type) {
             "unit.rename" -> {
-                if (unit == null || intent.name.length > 64) return TurnIntentExecution(checkpoint, false, "The unit is no longer there")
+                if (unit == null || intent.name.length > 64) return TurnIntentExecution(working, false, "The unit is no longer there")
                 unit.instanceName = intent.name.ifEmpty { null }
             }
             "unit.move" -> {
-                if (unit == null || unit.isDestroyed) return TurnIntentExecution(checkpoint, false, "The unit is no longer there")
+                if (unit == null || unit.isDestroyed) return TurnIntentExecution(working, false, "The unit is no longer there")
                 val destination = working.tileMap.getOrNull(intent.x, intent.y)
                 if (destination == null || !unit.hasMovement() || !unit.movement.canMoveTo(destination) || !unit.movement.canReach(destination))
-                    return TurnIntentExecution(checkpoint, false, "The unit cannot move there")
+                    return TurnIntentExecution(working, false, "The unit cannot move there")
                 unit.movement.headTowards(destination)
                 if (unit.currentTile != destination)
                     unit.action = "moveTo ${intent.x},${intent.y}"
@@ -294,15 +313,23 @@ object AuthoritativeTurnExecutor {
                 val saveCity = if (intent.flag) unit.currentTile.getCity() else null
                 if (intent.flag && (saveCity == null || saveCity.civ != civ || saveCity.isPuppet))
                     return rejected("This promotion is no longer available")
+                val ownedPromotions = unit.promotions.promotions.toMutableSet()
+                var paidPromotions = 0
+                val stateForConditionals = unit.cache.state
                 for (name in intent.names) {
                     val promotion = working.ruleset.unitPromotions[name] ?: return rejected("This promotion is no longer available")
-                    if (unit.promotions.getAvailablePromotions().none { it.name == name })
+                    if (name in ownedPromotions || unit.type.name !in promotion.unitTypes ||
+                        promotion.prerequisites.isNotEmpty() && promotion.prerequisites.none { it in ownedPromotions } ||
+                        promotion.hasUnique(UniqueType.Unavailable, stateForConditionals) ||
+                        promotion.getMatchingUniques(UniqueType.OnlyAvailable, GameContext.IgnoreConditionals)
+                            .any { !it.conditionalsApply(stateForConditionals) })
                         return rejected("This promotion is no longer available")
-                    if (!promotion.hasUnique(UniqueType.FreePromotion) &&
-                        unit.promotions.XP < unit.promotions.xpForNextPromotion())
-                        return rejected("This promotion is no longer available")
-                    unit.promotions.addPromotion(name)
+                    if (!promotion.hasUnique(UniqueType.FreePromotion)) paidPromotions++
+                    ownedPromotions.add(name)
                 }
+                if (unit.promotions.XP < unit.promotions.xpForNextNPromotions(paidPromotions))
+                    return rejected("This promotion is no longer available")
+                for (name in intent.names) unit.promotions.addPromotion(name)
                 if (saveCity != null) {
                     saveCity.unitShouldUseSavedPromotion[unit.baseUnit.name] = true
                     saveCity.unitToPromotions[unit.baseUnit.name] = unit.promotions
@@ -579,7 +606,14 @@ object AuthoritativeTurnExecutor {
                     val y = parts[1].toIntOrNull() ?: return rejected("This tile cannot be purchased")
                     tiles.add(working.tileMap.getOrNull(x, y) ?: return rejected("This tile cannot be purchased"))
                 }
-                for (tile in tiles) if (!purchaseTile(city, tile)) return rejected("This tile cannot be purchased")
+                var totalCost = 0
+                for ((index, tile) in tiles.withIndex()) {
+                    if (!city.expansion.canBuyTile(tile)) return rejected("This tile cannot be purchased")
+                    totalCost += city.expansion.getGoldCostOfTile(tile, extraTiles = index)
+                }
+                if (!working.gameParameters.godMode && civ.gold < totalCost)
+                    return rejected("This tile cannot be purchased")
+                for (tile in tiles) city.expansion.buyTile(tile)
                 city.reassignPopulation()
             }
             "city.claimTile" -> {
@@ -1201,13 +1235,9 @@ object AuthoritativeTurnExecutor {
             }
             "turn.ready" -> {
                 working.playersFinishedThisTurn.add(civ.civID)
-                if (working.civilizations.filter { it.isHuman() && !it.isSpectator && it.isAlive() }
-                        .all { it.civID in working.playersFinishedThisTurn })
-                    working.nextTurnPolling()
             }
-            else -> return TurnIntentExecution(checkpoint, false, "This action is not supported in simultaneous turns")
+            else -> return TurnIntentExecution(working, false, "This action is not supported in simultaneous turns")
         }
-        working.isExecutingAuthoritativeTurn = false
         return TurnIntentExecution(working, true)
     }
 

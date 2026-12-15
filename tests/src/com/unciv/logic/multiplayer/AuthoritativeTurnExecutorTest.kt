@@ -96,7 +96,7 @@ class AuthoritativeTurnExecutorTest {
     }
 
     @Test
-    fun readinessAdvancesExactlyOnceAndRejectsLateRequestsFromThePreviousTurn() {
+    fun readinessMarksPlayersAndTurnSettlementAdvancesExactlyOnce() {
         val fixture = TestGame().apply { makeHexagonalMap(6) }
         for ((name, x) in listOf("Rome" to -4, "Egypt" to 4)) {
             val civ = fixture.addCiv(fixture.ruleset.nations.getValue(name), isPlayer = true)
@@ -109,13 +109,22 @@ class AuthoritativeTurnExecutorTest {
         val first = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Rome", TurnIntent(civId = "Rome", type = "turn.ready"))
         assertTrue(first.accepted)
         assertEquals(0, first.gameInfo.turns)
+        assertTrue("Rome" in first.gameInfo.playersFinishedThisTurn)
         val second = AuthoritativeTurnExecutor.execute(first.gameInfo, "Egypt", TurnIntent(civId = "Egypt", type = "turn.ready"))
         assertTrue(second.accepted)
-        assertEquals(1, second.gameInfo.turns)
+        assertEquals(0, second.gameInfo.turns)
+        assertTrue("Egypt" in second.gameInfo.playersFinishedThisTurn)
         val duplicate = AuthoritativeTurnExecutor.execute(second.gameInfo, "Egypt", TurnIntent(civId = "Egypt", type = "turn.ready"))
         assertEquals(false, duplicate.accepted)
-        assertEquals(1, duplicate.gameInfo.turns)
         assertEquals(0, fixture.gameInfo.turns)
+        val settled = AuthoritativeTurnExecutor.settleTurn(second.gameInfo)
+        assertEquals(1, settled.turns)
+        assertTrue(settled.playersFinishedThisTurn.isEmpty())
+        val late = AuthoritativeTurnExecutor.execute(settled, "Rome", TurnIntent(
+            turn = 0, civId = "Rome", type = "unit.rename", unitId = 1, name = "Late"
+        ))
+        assertEquals(false, late.accepted)
+        assertEquals("This request belongs to a different turn", late.reason)
     }
 
     @Test

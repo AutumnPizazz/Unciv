@@ -26,7 +26,7 @@ class GameSetupInfo(
     fun upgradeLegacySimultaneousSetup() {
         if (gameParameters.isOnlineMultiplayer && gameParameters.simultaneousTurns &&
             gameParameters.authoritativeTurnsVersion == 0)
-            gameParameters.authoritativeTurnsVersion = 3
+            gameParameters.authoritativeTurnsVersion = GameParameters.AUTHORITATIVE_TURNS_VERSION
     }
 
     companion object {

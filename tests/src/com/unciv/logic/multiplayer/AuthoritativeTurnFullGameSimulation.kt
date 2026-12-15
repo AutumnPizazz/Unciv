@@ -79,7 +79,7 @@ class AuthoritativeTurnFullGameSimulation {
             speed = "Quick"
             isOnlineMultiplayer = true
             simultaneousTurns = true
-            authoritativeTurnsVersion = 3
+            authoritativeTurnsVersion = 4
             maxTurns = 3
             victoryTypes = arrayListOf("Time")
             noBarbarians = true
@@ -97,30 +97,24 @@ class AuthoritativeTurnFullGameSimulation {
             assertEquals(2, game.civilizations.count { it.isHuman() && it.isAlive() })
             servers[0].uploadGame(game, withPreview = true, roomCode = roomCode(directory, url))
             val outboxes = players.indices.map { AuthoritativeTurnOutbox(FileHandle(File(directory, "clients/$it/intents"))) }
-            fun session(i: Int) = AuthoritativeTurnSession(game.gameId, players[i], servers[i], outboxes[i])
-            val a = session(0)
-            val b = session(1)
-            val initialA = a.synchronize()
-            val initialB = b.synchronize()
-            assertEquals(initialA.revision, initialB.revision)
+            val a = AuthoritativeTurnSession(game.gameId, players[0], servers[0], outboxes[0], servers[0].downloadGame(game.gameId))
+            val b = AuthoritativeTurnSession(game.gameId, players[1], servers[1], outboxes[1], servers[1].downloadGame(game.gameId))
+            var currentA = a.synchronize().gameInfo
+            var currentB = b.synchronize().gameInfo
+            assertEquals(currentA.turns, currentB.turns)
             var finalGame: GameInfo? = null
             val observedTurns = ArrayList<Int>()
             for (round in 0 until 10) {
-                val turn = (servers[0].downloadAuthorityState(game.gameId).let { UncivFiles.gameInfoFromString(it.content) }).turns
-                val beforeRevision = servers[0].downloadAuthorityState(game.gameId).revision
+                val turn = currentA.turns
                 a.submit(TurnIntent(turn = turn, civId = "Rome", type = "turn.ready"))
                 b.submit(TurnIntent(turn = turn, civId = "Egypt", type = "turn.ready"))
                 var next: GameInfo? = null
                 for (attempt in 0 until 200) {
-                    a.synchronize()
-                    b.synchronize()
-                    val state = servers[0].downloadAuthorityState(game.gameId)
-                    if (state.revision > beforeRevision && state.pending.isEmpty()) {
-                        val parsed = UncivFiles.gameInfoFromString(state.content)
-                        if (parsed.turns > turn || parsed.victoryData != null) {
-                            next = parsed
-                            break
-                        }
+                    currentA = a.synchronize().gameInfo
+                    currentB = b.synchronize().gameInfo
+                    if (currentA.turns > turn && currentB.turns > turn) {
+                        next = currentA
+                        break
                     }
                     delay(25)
                 }
@@ -140,25 +134,22 @@ class AuthoritativeTurnFullGameSimulation {
             val finalB = servers[1].downloadAuthorityState(game.gameId)
             assertEquals(finalA.revision, finalB.revision)
             assertEquals(finalA.content, finalB.content)
-            assertEquals(finalA.processedSequence, finalB.processedSequence)
-            assertTrue(finalA.pending.isEmpty())
+            assertEquals(finalA.checkpointSequence, finalB.checkpointSequence)
             assertTrue(outboxes.all { it.pending().isEmpty() })
-            val unchanged = servers[0].downloadAuthorityState(game.gameId, finalA.processedSequence, finalA.revision)
+            val unchanged = servers[0].downloadAuthorityState(game.gameId, finalA.latestSequence, finalA.revision)
             assertTrue(unchanged.content.isEmpty())
-            File(directory, "clients/fullgame-final.json").writeText(finalA.content)
+            File(directory, "clients/fullgame-final.json").writeText(UncivFiles.gameInfoToString(UncivFiles.gameInfoFromString(finalA.content)))
             File(directory, "logs/fullgame-report.md").writeText("""
-                # 权威执行完整对局模拟
+                # 权威意图流完整对局模拟
 
                 验证命令：`./playtest-sim/run.sh fullgame`。
 
-                - 由 GameStarter 生成小型地图对局，两名真人玩家经两个独立权威会话提交回合就绪，AI 回合由权威副本处理。
+                - 由 GameStarter 生成小型地图对局，两名真人玩家经两个独立确定性会话提交回合就绪，回合结算由租约持有者执行并只上传回合边界检查点。
                 - 经过 ${observedTurns.size} 个回合推进，于第 ${finished.turns} 回合触发 Time 胜利（第 ${finished.victoryData!!.victoryTurn} 回合结算）。
-                - 最终修订号 ${finalA.revision}，处理进度 ${finalA.processedSequence}；双方存档逐字一致，待处理队列与本地待确认日志为空。
+                - 最终修订号 ${finalA.revision}，已分配序号 ${finalA.latestSequence}；双方检查点逐字一致，本地待确认日志为空。
                 - 已知修订号读取省略检查点正文。
                 - 未覆盖桌面或 Android 真实界面与生产服务。
             """.trimIndent())
-            a.releaseLease()
-            b.releaseLease()
         } finally {
             settingsBackup.save()
             UncivGame.Current.settings = settingsBackup

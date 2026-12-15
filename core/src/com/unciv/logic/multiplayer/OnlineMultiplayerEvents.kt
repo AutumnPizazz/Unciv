@@ -81,3 +81,8 @@ class RealtimeTurnActionReceived(
     val playerId: String,
     val sequence: Long
 ) : Event
+
+/** Fired when the server pushes a game update for an authoritative v4 room. */
+class AuthoritativeTurnUpdated(
+    val gameId: String
+) : Event

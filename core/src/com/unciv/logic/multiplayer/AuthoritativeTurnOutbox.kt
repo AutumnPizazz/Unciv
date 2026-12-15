@@ -5,21 +5,8 @@ import com.unciv.json.json
 import java.io.IOException
 import java.util.UUID
 
-/** Receipt is not confirmation: keep the original intent until its published outcome is observed. */
+/** Keeps submitted intents until the ordered server stream confirms them; requestId makes retries idempotent. */
 class AuthoritativeTurnOutbox(private val directory: FileHandle) {
-    @Synchronized
-    fun lastObservedSequence(): Long = directory.list(".cursor").maxOfOrNull { it.nameWithoutExtension().toLong() } ?: 0L
-
-    @Synchronized
-    fun advanceCursor(sequence: Long) {
-        if (sequence <= lastObservedSequence()) return
-        // Immutable marker names avoid overwriting the previous cursor during an interrupted write.
-        directory.child("$sequence.cursor").writeString("", false)
-        for (file in directory.list(".cursor")) {
-            if (file.nameWithoutExtension().toLong() < sequence) file.delete()
-        }
-    }
-
     @Synchronized
     fun enqueue(intent: TurnIntent): TurnIntent {
         require(intent.requestId.isEmpty())
@@ -38,8 +25,9 @@ class AuthoritativeTurnOutbox(private val directory: FileHandle) {
     }.map { json().fromJson(TurnIntent::class.java, it.readString("UTF-8")) }
 
     @Synchronized
-    fun confirm(outcome: TurnIntentOutcome): Boolean {
-        val file = directory.list(".json").firstOrNull { it.name().endsWith("_${outcome.requestId}.json") } ?: return false
+    fun confirm(requestId: String): Boolean {
+        if (requestId.isEmpty()) return false
+        val file = directory.list(".json").firstOrNull { it.name().endsWith("_$requestId.json") } ?: return false
         if (!file.delete()) throw IOException("Could not confirm a turn intent")
         return true
     }

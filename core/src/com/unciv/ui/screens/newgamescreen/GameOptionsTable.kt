@@ -210,7 +210,7 @@ class GameOptionsTable(
         {
             gameParameters.simultaneousTurns = it
             if (it && gameParameters.isOnlineMultiplayer && gameParameters.authoritativeTurnsVersion == 0)
-                gameParameters.authoritativeTurnsVersion = 3
+                gameParameters.authoritativeTurnsVersion = com.unciv.models.metadata.GameParameters.AUTHORITATIVE_TURNS_VERSION
             if (!it) gameParameters.authoritativeTurnsVersion = 0
             update()  // Re-render, so the options this one disables follow immediately
         }
@@ -261,8 +261,8 @@ class GameOptionsTable(
             advancedCheckboxTable.addAnyoneCanSpectateCheckbox()
             advancedCheckboxTable.addRequireSameVersionCheckbox()
             if (simultaneous) {
-                advancedCheckboxTable.addCheckbox("Authoritative turn synchronization", gameParameters.authoritativeTurnsVersion == 3) {
-                    gameParameters.authoritativeTurnsVersion = if (it) 3 else 0
+                advancedCheckboxTable.addCheckbox("Authoritative turn synchronization", gameParameters.authoritativeTurnsVersion == com.unciv.models.metadata.GameParameters.AUTHORITATIVE_TURNS_VERSION) {
+                    gameParameters.authoritativeTurnsVersion = if (it) com.unciv.models.metadata.GameParameters.AUTHORITATIVE_TURNS_VERSION else 0
                     update()
                 }
             } else {

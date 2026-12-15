@@ -66,7 +66,7 @@ class GameParameters : IsPartOfGameInfoSerialization { // Default values are the
 
     /** If true, this online game uses the simultaneous-turn operation protocol. */
     var simultaneousTurns = false
-    /** Zero identifies the legacy simultaneous-turn protocol; 3 enables authoritative checkpoints. */
+    /** Zero identifies the legacy simultaneous-turn protocol; 4 uses ordered intent stream sync. */
     var authoritativeTurnsVersion = 0
     /** Minutes a simultaneous turn waits for a human player before settling without them. 0 = wait forever. */
     var simultaneousTurnTimeoutMinutes = 5
@@ -183,5 +183,6 @@ class GameParameters : IsPartOfGameInfoSerialization { // Default values are the
          * Games already created with [simultaneousTurns] keep running through the simultaneous path.
          */
         const val SIMULTANEOUS_TURNS_ENABLED = true
+        const val AUTHORITATIVE_TURNS_VERSION = 4
     }
 }

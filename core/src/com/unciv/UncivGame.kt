@@ -208,8 +208,12 @@ open class UncivGame(val isConsoleMode: Boolean = false) : Game(), PlatformSpeci
 
     private suspend fun loadGameInternal(newGameInfo: GameInfo, autoPlay: AutoPlay, callFromLoadScreen: Boolean, skipPlayerReadyScreen: Boolean): WorldScreen = withThreadPoolContext toplevel@{
         if (newGameInfo.gameParameters.authoritativeTurnsVersion != 0 &&
-            (newGameInfo.gameParameters.authoritativeTurnsVersion != 3 || !newGameInfo.isSimultaneousTurnsMode()))
+            (newGameInfo.gameParameters.authoritativeTurnsVersion != com.unciv.models.metadata.GameParameters.AUTHORITATIVE_TURNS_VERSION ||
+                !newGameInfo.isSimultaneousTurnsMode())) {
+            if (newGameInfo.gameParameters.authoritativeTurnsVersion == 3)
+                throw UncivShowableException("This simultaneous-turn game requires an updated client")
             throw UncivShowableException("This game uses an unsupported turn synchronization protocol")
+        }
         if (newGameInfo.gameParameters.isOnlineMultiplayer && !supportsOnlineMultiplayer)
             throw UncivShowableException("Online multiplayer is unavailable in this browser preview.")
 

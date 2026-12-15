@@ -105,7 +105,7 @@ object AuthoritativeDesktopUiAcceptance {
         game.currentPlayerCiv = rome
         game.gameParameters.isOnlineMultiplayer = true
         game.gameParameters.simultaneousTurns = true
-        game.gameParameters.authoritativeTurnsVersion = 3
+        game.gameParameters.authoritativeTurnsVersion = 4
         game.gameParameters.players = ArrayList(players.map { Player(playerType = PlayerType.Human, playerId = it) })
         runBlocking { servers[0].uploadGame(game, withPreview = true, roomCode = roomCode(directory, url)) }
         val snapshot = runBlocking { servers[0].downloadGame(game.gameId) }
@@ -142,6 +142,7 @@ object AuthoritativeDesktopUiAcceptance {
         private var frames = 0
         private var screenBeforeAction: WorldScreen? = null
         private var initialRevision = -1L
+        private var initialSequence = -1L
         private var movedScreen: WorldScreen? = null
         private var turnToAdvance = -1
 
@@ -222,6 +223,7 @@ object AuthoritativeDesktopUiAcceptance {
                         return
                     }
                     initialRevision = ws.gameInfo.authoritativeRevision
+                    initialSequence = ws.gameInfo.authoritativeSequence
                     screenBeforeAction = ws
                     enter(2)
                 }
@@ -242,13 +244,15 @@ object AuthoritativeDesktopUiAcceptance {
                 3 -> {
                     val ws = findWorld() ?: run { waitWorldSync(now); return }
                     val romeCiv = ws.gameInfo.getCivilization("Rome")
-                    if (ws === screenBeforeAction || romeCiv.popupAlerts.any { it.type == AlertType.GoldenAge } ||
+                    if (romeCiv.popupAlerts.any { it.type == AlertType.GoldenAge } ||
                         !ws.canSubmitAuthoritativeIntent) {
-                        if (timedOut(now)) fail("Alert popup did not resolve through a published checkpoint")
+                        if (timedOut(now)) fail("Alert popup did not resolve through the ordered intent stream")
                         return
                     }
-                    if (ws.gameInfo.authoritativeRevision <= initialRevision)
-                        fail("Alert resolution did not advance the checkpoint revision")
+                    if (ws.gameInfo.authoritativeSequence <= initialSequence)
+                        fail("Alert resolution did not advance the intent sequence")
+                    if (ws.gameInfo.authoritativeRevision != initialRevision)
+                        fail("Ordinary intent changed the checkpoint revision")
                     val view = GameView(ws.gameInfo, romeCiv)
                     val unit = romeCiv.units.getUnitById(warriorId)
                         ?: fail("Roma warrior missing from checkpoint")
@@ -272,11 +276,13 @@ object AuthoritativeDesktopUiAcceptance {
                 5 -> {
                     val ws = findWorld() ?: run { waitWorldSync(now); return }
                     val unit = ws.gameInfo.getCivilization("Rome").units.getUnitById(warriorId)
-                    if (ws === movedScreen || unit?.currentTile?.position != targetPosition ||
+                    if (ws !== movedScreen || unit?.currentTile?.position != targetPosition ||
                         !ws.canSubmitAuthoritativeIntent) {
-                        if (timedOut(now)) fail("Single-tap move did not reach the target through a checkpoint")
+                        if (timedOut(now)) fail("Single-tap move did not reach the target through the ordered intent stream")
                         return
                     }
+                    if (ws.gameInfo.authoritativeRevision != initialRevision)
+                        fail("Ordinary unit move reloaded the turn checkpoint")
                     screenBeforeAction = ws
                     val button = findNextTurnButton(ws.stage) ?: fail("NextTurnButton not found")
                     if (button.isDisabled) {
@@ -306,8 +312,8 @@ object AuthoritativeDesktopUiAcceptance {
                         验证命令：`./playtest-sim/run.sh ui`。
 
                         - 真实 LWJGL 窗口与 WorldScreen 连接本地真实 Go 权威服务，渲染 $frames 帧。
-                        - 通过 Stage 点击关闭真实 AlertPopup 并应用新检查点。
-                        - 通过地图点击选中并单步移动单位：单位到达 $targetPosition，检查点推进至修订 ${ws.gameInfo.authoritativeRevision}。
+                        - 通过 Stage 点击关闭真实 AlertPopup 并由有序意图流增量应用。
+                        - 通过地图点击选中并单步移动单位：单位到达 $targetPosition，意图序号推进至 ${ws.gameInfo.authoritativeSequence}，普通操作未重载检查点。
                         - 通过真实 NextTurnButton 与第二名玩家就绪请求推进回合：${turnToAdvance} -> ${ws.gameInfo.turns}。
                         - 单位仍在目标地块：$unit。
                         - 未覆盖 Android 真机或生产服务。

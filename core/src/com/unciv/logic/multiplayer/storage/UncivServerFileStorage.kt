@@ -21,13 +21,25 @@ internal class UncivServerFileStorage(
     internal fun authorityRequest(gameId: String, suffix: String, method: String, body: String = ""): String {
         var response: String? = null
         SimpleHttp.sendRequest(method, "$serverUrl/simultaneous-turn-authority/$gameId$suffix", body, timeout,
-            authHeader + ("X-Unciv-Turn-Protocol" to "3")) { success, text, code ->
+            authHeader + ("X-Unciv-Turn-Protocol" to "4")) { success, text, code ->
             if (success) response = text
             else if (code == 409) throw FileStorageConflictException()
             else if (code == 401) throw MultiplayerAuthException(Exception(text))
             else throw serverError(code, text)
         }
         return checkNotNull(response) { "Missing authority protocol response" }
+    }
+
+    internal fun authorityIntentRequest(gameId: String, body: String): String {
+        var response: String? = null
+        SimpleHttp.sendRequest("POST", "$serverUrl/simultaneous-turn-authority/$gameId/intents", body, timeout,
+            authHeader + ("X-Unciv-Turn-Protocol" to "4")) { success, text, code ->
+            if (success) response = text
+            else if (code == 409) throw AuthorityIntentRejectedException(serverErrorMessage(text))
+            else if (code == 401) throw MultiplayerAuthException(Exception(text))
+            else throw serverError(code, text)
+        }
+        return checkNotNull(response) { "Missing authority intent response" }
     }
 
     override fun saveFileData(fileName: String, data: String) {
@@ -278,19 +290,20 @@ internal class UncivServerFileStorage(
      * 大多数接口的错误响应是 JSON（`{"type":"error","message":"…"}`），
      * 但提示性响应（例如对局被冷归档、正在从网盘恢复）是纯文本，两种都要能读。
      */
-    private fun serverError(code: Int?, result: String): UncivShowableException {
-        val detail = Exception("$code $result")
+    private fun serverErrorMessage(result: String): String {
         val json = try {
             JsonReader().parse(result)
         } catch (_: Exception) {
             null
         }
-        if (json == null || !json.isObject)
-            return UncivShowableException(result, detail)
-        val message = json.get("message")
-        if (message == null || !message.isString)
-            return UncivShowableException(result, detail)
-        return UncivShowableException(message.asString(), detail)
+        if (json == null || !json.isObject) return result
+        val message = json.get("message") ?: return result
+        return if (message.isString) message.asString() else result
+    }
+
+    private fun serverError(code: Int?, result: String): UncivShowableException {
+        val detail = Exception("$code $result")
+        return UncivShowableException(serverErrorMessage(result), detail)
     }
 
     private fun fileUrl(fileName: String) = "$serverUrl/files/$fileName"
