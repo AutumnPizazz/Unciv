@@ -47,10 +47,15 @@ object AirInterception {
         if (potentialInterceptors.any { it.baseUnit.isAirUnit() })
             potentialInterceptors = potentialInterceptors.filter { it.baseUnit.isAirUnit() }
 
-        // Pick highest chance interceptor
-        for (interceptor in potentialInterceptors
-            .shuffled()  // randomize Civ
-            .sortedByDescending { it.interceptChance() }) {
+        // Pick highest chance interceptor. Use state-based randomness so deterministic clients
+        // replaying the same ordered intent stream pick the same interceptor.
+        val random = GameContext(
+            civInfo = attacker.getCivInfo(), tile = attackedTile, ourCombatant = attacker
+        ).stateBasedRandom("AirInterception.airSweep")
+        val randomized = potentialInterceptors.map { it to random.nextInt() }
+            .sortedBy { it.second }
+            .map { it.first }
+        for (interceptor in randomized.sortedByDescending { it.interceptChance() }) {
             // No chance of Interceptor to miss (unlike regular Interception). Always want to deal damage
             // pairs of LocationAction for Notification
             val locations = LocationAction(
