@@ -46,6 +46,28 @@ tasks {
     // protocol, which is not a test and would not belong in one.
     //
     //   ./gradlew :tests:ojhTurns -Pojh.args="--turns 250 --players 63 --map /path/map.json"
+    register<JavaExec>("authorityBenchmark") {
+        group = "verification"
+        description = "Measure authoritative checkpoint parse/copy/publish costs on a generated large game"
+        dependsOn("testClasses")
+        mainClass.set("com.unciv.dev.AuthoritativePerformanceBenchmark")
+        classpath = sourceSets["test"].runtimeClasspath
+        workingDir = file("../android/assets")
+        args = ((project.findProperty("benchmark.args") as String?) ?: "").split(" ").filter { it.isNotEmpty() }
+        System.getProperty("unciv.benchmark.output")?.let { systemProperty("unciv.benchmark.output", it) }
+    }
+
+    register<JavaExec>("desktopUiAcceptance") {
+        group = "verification"
+        description = "Run the real desktop-window authoritative turn acceptance under a display (use playtest-sim/run.sh ui)"
+        dependsOn("testClasses")
+        mainClass.set("com.unciv.dev.AuthoritativeDesktopUiAcceptance")
+        classpath = sourceSets["test"].runtimeClasspath
+        workingDir = file("../android/assets")
+        System.getProperty("playtest.sim.dir")?.let { systemProperty("playtest.sim.dir", it) }
+        args = ((project.findProperty("ui.args") as String?) ?: "").split(" ").filter { it.isNotEmpty() }
+    }
+
     register<JavaExec>("ojh") {
         group = "verification"
         description = "Measure turn speed or frame rate for OJH (see com.unciv.dev.OjhBenchmark)"

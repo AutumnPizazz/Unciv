@@ -138,3 +138,14 @@ cd docs-vitepress && npm run docs:build && node scripts/check-docs-links.mjs .vi
 权威回合同步调整为正式入口：新建在线同步房间默认启用「权威回合同步」，克隆已有同步对局或上次存档的建局配置时也自动迁移旧协议版本，仍可手动取消勾选回退旧同步协议；同步回合界面移除“测试版/实验性/仅支持部分操作”标记，相关错误提示同步改名。完成本轮新增界面的中英翻译审计，补充城市处置弹窗缺失的中文词条，并修正「Invalid Player ID!」「Could not load map!」与模板键不一致的问题。
 
 验证：`./gradlew :tests:test --tests 'com.unciv.logic.TranslationTests' --tests 'com.unciv.logic.multiplayer.AuthoritativeTurnClientTest'`。覆盖新建房间配置默认迁移与翻译模板一致性。
+
+## 阶段十二验收
+
+补齐可运行的完整对局、桌面真实界面、Android 构建冒烟与大存档性能基准流程：
+
+- 完整对局：`./playtest-sim/run.sh fullgame` 由 `GameStarter` 生成小型地图（2 名真人 + AI），两个独立权威会话每回合提交就绪，经真实 Go 服务推进到 Time 胜利（第 4 回合）；双方最终检查点逐字一致，待处理队列和本地日志清空。
+- 桌面真实界面：`./playtest-sim/run.sh ui` 在真实 LWJGL 窗口加载 WorldScreen 并连接真实 Go 服务；通过 Stage 点击关闭真实 `AlertPopup`、通过地图点击选中并单步移动单位、通过真实 `NextTurnButton` 与第二名玩家就绪推进回合。已在 Xvfb/显示环境通过并输出 `logs/ui-report.md`。
+- Android：`./playtest-sim/run-android.sh` 构建调试 APK 并校验包名/启动 Activity（约 33.6 MB）；有在线 adb 设备时安装、启动并检查进程/前台 Activity。本环境无在线模拟器或设备，仅完成构建与清单验收；真机交互仍需另行验收。
+- 大存档基准：`./playtest-sim/run-benchmark.sh "--players 8 --size huge --turns 4 --runs 3"` 在 4921 地块、8 城市、50 单位的生成对局上测得：检查点 JSON 354,736 字节，压缩存档 35,972 字节，预览 612 字节；客户端解析压缩存档中位数 65.32 ms，权威执行单条改名意图（含隔离副本）中位数 37.26 ms，执行并发布检查点/预览序列化中位数 45.52 ms；空闲轮询按已知修订号省略 354,736 字节检查点正文。数据来自当前开发机（32 逻辑核，JDK 17.0.21.1），属于开发基准而非 CI 门槛。
+
+验证：上述脚本全部运行；另运行 `./gradlew :tests:test desktop:dist :android:assembleDebug` 与文档构建链接校验。Android 真机、移动端后台恢复、生产服务与大存档长对局仍待外部环境验收。

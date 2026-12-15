@@ -19,14 +19,14 @@ MODE="${1:-embedded}"
 SRV="$ROOT/server-go"
 case "$MODE" in
   embedded) ;;
-  real|authority)
+  real|authority|fullgame|ui)
     if [[ ! -f "$SRV/go.mod" ]]; then
       echo "[playtest] real/authority 模式需要已获授权的本地 server-go/ 副本。公开仓库请使用 embedded 模式。" >&2
       exit 1
     fi
     ;;
   *)
-    echo "用法：$0 [embedded|real|authority]" >&2
+    echo "用法：$0 [embedded|real|authority|fullgame|ui]" >&2
     exit 2
     ;;
 esac
@@ -83,7 +83,7 @@ else
     exit 1
   fi
   echo "server=http://127.0.0.1:$PORT" > "$SIM/config.properties"
-  if [[ "$MODE" == "authority" ]]; then echo "authority=true" >> "$SIM/config.properties"; fi
+  if [[ "$MODE" == "authority" || "$MODE" == "fullgame" || "$MODE" == "ui" ]]; then echo "authority=true" >> "$SIM/config.properties"; fi
   echo "[playtest] server is up at http://127.0.0.1:$PORT"
 fi
 
@@ -92,6 +92,21 @@ if [[ "$MODE" == "authority" ]]; then
   ./gradlew :tests:test "-Dplaytest.sim.dir=$SIM" \
     --tests "com.unciv.logic.multiplayer.AuthoritativeTurnPlaytestSimulation"
   echo "[playtest] authority report: $SIM/logs/authority-report.md"
+  exit 0
+fi
+if [[ "$MODE" == "fullgame" ]]; then
+  ./gradlew :tests:test "-Dplaytest.sim.dir=$SIM" \
+    --tests "com.unciv.logic.multiplayer.AuthoritativeTurnFullGameSimulation"
+  echo "[playtest] fullgame report: $SIM/logs/fullgame-report.md"
+  exit 0
+fi
+if [[ "$MODE" == "ui" ]]; then
+  if [[ -z "${DISPLAY:-}" ]]; then
+    xvfb-run -a ./gradlew --no-daemon :tests:desktopUiAcceptance "-Dplaytest.sim.dir=$SIM"
+  else
+    ./gradlew :tests:desktopUiAcceptance "-Dplaytest.sim.dir=$SIM"
+  fi
+  echo "[playtest] ui report: $SIM/logs/ui-report.md"
   exit 0
 fi
 ./gradlew :tests:test \
