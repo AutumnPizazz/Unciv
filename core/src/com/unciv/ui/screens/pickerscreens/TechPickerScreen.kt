@@ -421,7 +421,8 @@ class TechPickerScreen(
             return
         }
 
-        if (civInfo.gameInfo.gameParameters.godMode && !civInfo.tech.isResearched(tech.name)
+        if (!civInfo.gameInfo.isAuthoritativeTurnsClient() &&
+            civInfo.gameInfo.gameParameters.godMode && !civInfo.tech.isResearched(tech.name)
                 && selectedTech == previousSelectedTech) {
             val addTechnology = { civInfo.tech.addTechnology(tech.name) }
             UncivGame.Current.worldScreen
@@ -436,7 +437,7 @@ class TechPickerScreen(
             return
         }
 
-        if (!GUI.isAllowedChangeState()) {
+        if (!GUI.isAllowedChangeStateOrAuthority()) {
             rightSideButton.disable()
             return
         }
