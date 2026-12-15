@@ -76,3 +76,13 @@ Religion and World Congress voting are wired. The unit actions FoundReligion, En
 Still unmigrated: event popups (`AlertPopup`) and their side-effecting choices remain disabled, mod unit special actions are not allowlisted, and automatic timeout readiness and rollback remain unavailable.
 
 Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`. Covers religion unit actions, founding and enhancement, spreading and heresy removal, belief count/type validation, voting and result acknowledgement, intent submission without confirmed-state mutation, and legacy-protocol isolation. Real desktop and Android interaction flows still require separate acceptance.
+
+## Stage 6 acceptance
+
+Event popups submit `alert.resolve` intents carrying the popup type, value, and chosen action. The authority confirms the alert still exists in the checkpoint, executes side-effecting choices on the isolated copy, and removes the alert. Covered decisions include conquered, traded, and marriage cities; war and peace; declarations of friendship; demands; protection and alliance incidents; returned or kept captured civilians; denunciations; event popups; and informational acknowledgements. Stale alerts may be dismissed only where explicitly allowed. Authoritative combat no longer auto-resolves player city conquests; it queues a decision popup instead. Floating mod events submit `event.choose` by event name and choice index and trigger only while available.
+
+In authority mode `AlertPopup` no longer mutates confirmed state directly: buttons submit intents, click-behind closing is disabled, and popups do not reopen while confirmation is pending. The legacy protocol keeps its recording path. `RenderEvent` supports both popup events and floating tutorial/mod events.
+
+Still unmigrated: mod unit special actions outside the allowlist remain unwired, automatic timeout readiness and rollback remain unavailable, and real event-popup UI flows still require separate acceptance.
+
+Validation: `./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test' --tests 'com.unciv.logic.battle.BattleTest'`. Covers authority-copy city conquest popups and resolutions, friendship/demand/denunciation alerts, stale dismissal, and combat regression.

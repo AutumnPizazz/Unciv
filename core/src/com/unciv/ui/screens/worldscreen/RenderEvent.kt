@@ -4,6 +4,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.utils.Align
 import com.unciv.logic.map.mapunit.MapUnit
 import com.unciv.logic.multiplayer.SimultaneousTurnStateAction
+import com.unciv.logic.multiplayer.TurnIntent
 import com.unciv.models.ruleset.Event
 import com.unciv.models.ruleset.EventChoice
 import com.unciv.models.ruleset.unique.GameContext
@@ -34,9 +35,12 @@ class RenderEvent(
      *  the Table would follow, it recomputes its columns from zero on every run, but the labels
      *  keep reporting the width they were built for. To change this width, build a new one. */
     val labelWidth: Float = worldScreen.stage.width * 0.5f,
+    private val submitAuthorityChoice: ((Int) -> Boolean)? = null,
     val onChoice: (EventChoice) -> Unit
 ) : Table() {
     private val gameInfo get() = worldScreen.gameInfo
+    private val eventName = event.name
+    private val actingCiv get() = if (gameInfo.isAuthoritativeTurnsClient()) worldScreen.viewingCiv else gameInfo.currentPlayerCiv
 
     val isValid: Boolean
 
@@ -45,7 +49,7 @@ class RenderEvent(
     init {
         defaults().fillX().center().pad(5f)
 
-        val gameContext = GameContext(gameInfo.currentPlayerCiv, unit = unit)
+        val gameContext = GameContext(actingCiv, unit = unit)
         val choices = event.getMatchingChoices(gameContext)
         isValid = choices != null
         if (isValid) {
@@ -60,18 +64,29 @@ class RenderEvent(
                 add(event.renderCivilopediaText(labelWidth, ::openCivilopedia)).row()
             }
 
-            for (choice in choices) addChoice(choice)
+            for ((index, choice) in choices.withIndex()) addChoice(index, choice)
         }
     }
 
-    private fun addChoice(choice: EventChoice) {
+    private fun addChoice(index: Int, choice: EventChoice) {
         addSeparator()
 
         val button = choice.text.toTextButton()
         button.onActivation {
-            onChoice(choice)
-            worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Event) {
-                choice.triggerChoice(gameInfo.currentPlayerCiv, unit)
+            if (gameInfo.isAuthoritativeTurnsClient()) {
+                val submitted = submitAuthorityChoice?.invoke(index) ?: run {
+                    val ws = worldScreen
+                    ws.canSubmitAuthoritativeIntent && ws.submitAuthoritativeIntent(TurnIntent(
+                        civId = ws.viewingCiv.civID, type = "event.choose", name = eventName,
+                        unitId = unit?.id ?: -1, index = index
+                    ))
+                }
+                if (submitted) onChoice(choice)
+            } else {
+                onChoice(choice)
+                worldScreen.runAndRecordSimultaneousGameStateChange(SimultaneousTurnStateAction.Event) {
+                    choice.triggerChoice(actingCiv, unit)
+                }
             }
         }
         val key = KeyCharAndCode.parse(choice.keyShortcut)

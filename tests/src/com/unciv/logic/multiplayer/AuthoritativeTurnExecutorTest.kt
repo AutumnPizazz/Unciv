@@ -9,6 +9,7 @@ import com.unciv.json.json
 import com.unciv.logic.GameInfo
 import com.unciv.logic.city.CityFocus
 import com.unciv.logic.civilization.AlertType
+import com.unciv.logic.civilization.PopupAlert
 import com.unciv.logic.civilization.managers.ReligionState
 import com.unciv.logic.trade.Trade
 import com.unciv.logic.trade.TradeOffer
@@ -942,6 +943,107 @@ class AuthoritativeTurnExecutorTest {
         assertTrue(dismissed.reason, dismissed.accepted)
         assertFalse(dismissed.gameInfo.getCivilization(rome.civID).shouldShowDiplomaticVotingResults())
         assertTrue(rome.shouldShowDiplomaticVotingResults())
+    }
+
+
+    @Test
+    fun conqueringACityCreatesAnAuthorityAlertAndResolvesItOnTheCopy() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val egypt = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        rome.playerId = "Rome"
+        egypt.playerId = "Egypt"
+        rome.diplomacy[egypt.civID] = DiplomacyManager(rome, egypt.civID).apply { diplomaticStatus = DiplomaticStatus.War }
+        egypt.diplomacy[rome.civID] = DiplomacyManager(egypt, rome.civID).apply { diplomaticStatus = DiplomaticStatus.War }
+        val city = fixture.addCity(egypt, fixture.getTile(0, 0), initialPopulation = 1)
+        city.health = 1
+        val attacker = fixture.addUnit("Warrior", rome, fixture.getTile(1, 0))
+        rome.cache.updateViewableTiles()
+
+        val attacked = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "unit.attack", unitId = attacker.id, x = 0, y = 0
+        ))
+        assertTrue(attacked.reason, attacked.accepted)
+        val romeAfter = attacked.gameInfo.getCivilization(rome.civID)
+        assertTrue(romeAfter.popupAlerts.any { it.type == AlertType.CityConquered && it.value == city.id })
+        assertTrue(rome.popupAlerts.none { it.type == AlertType.CityConquered })
+        val invalidDismiss = AuthoritativeTurnExecutor.execute(attacked.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "alert.resolve", name = AlertType.CityConquered.name,
+            value = city.id, names = arrayListOf("dismiss")
+        ))
+        assertFalse(invalidDismiss.accepted)
+
+        val puppeted = AuthoritativeTurnExecutor.execute(attacked.gameInfo, "Rome", TurnIntent(
+            civId = rome.civID, type = "alert.resolve", name = AlertType.CityConquered.name,
+            value = city.id, names = arrayListOf("puppet")
+        ))
+        assertTrue(puppeted.reason, puppeted.accepted)
+        val captured = puppeted.gameInfo.getCivilization(rome.civID).cities.first { it.id == city.id }
+        assertTrue(captured.isPuppet)
+        assertEquals(rome.civID, captured.civ.civID)
+        assertTrue(puppeted.gameInfo.getCivilization(rome.civID).popupAlerts.none { it.type == AlertType.CityConquered })
+        assertEquals(egypt.civID, city.civ.civID)
+        assertTrue(attacked.gameInfo.getCivilization(rome.civID).popupAlerts.any { it.type == AlertType.CityConquered })
+    }
+
+    @Test
+    fun alertChoicesExecuteOnTheAuthorityCopyAndStaleAlertsCanBeDismissed() {
+        val fixture = TestGame().apply { makeHexagonalMap(4) }
+        val rome = fixture.addCiv(fixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val egypt = fixture.addCiv(fixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        rome.playerId = "Rome"
+        egypt.playerId = "Egypt"
+        rome.diplomacy[egypt.civID] = DiplomacyManager(rome, egypt.civID).apply { diplomaticStatus = DiplomaticStatus.Peace }
+        egypt.diplomacy[rome.civID] = DiplomacyManager(egypt, rome.civID).apply { diplomaticStatus = DiplomaticStatus.Peace }
+        val egyptCity = fixture.addCity(egypt, fixture.getTile(2, 0))
+        fixture.addCity(rome, fixture.getTile(-2, 0))
+        egypt.popupAlerts.add(PopupAlert(AlertType.DeclarationOfFriendship, rome.civID))
+        val accepted = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Egypt", TurnIntent(
+            civId = egypt.civID, type = "alert.resolve", name = AlertType.DeclarationOfFriendship.name,
+            value = rome.civID, names = arrayListOf("accept")
+        ))
+        assertTrue(accepted.reason, accepted.accepted)
+        val egyptAfter = accepted.gameInfo.getCivilization(egypt.civID)
+        assertTrue(egyptAfter.getDiplomacyManager(rome.civID)!!.hasFlag(
+            com.unciv.logic.civilization.diplomacy.DiplomacyFlags.DeclarationOfFriendship))
+        assertTrue(egyptAfter.popupAlerts.none { it.type == AlertType.DeclarationOfFriendship })
+        assertFalse(egypt.getDiplomacyManager(rome.civID)!!.hasFlag(
+            com.unciv.logic.civilization.diplomacy.DiplomacyFlags.DeclarationOfFriendship))
+        assertTrue(egypt.popupAlerts.any { it.type == AlertType.DeclarationOfFriendship })
+
+        val demandFixture = TestGame().apply { makeHexagonalMap(4) }
+        val demander = demandFixture.addCiv(demandFixture.ruleset.nations.getValue("Rome"), isPlayer = true)
+        val promisee = demandFixture.addCiv(demandFixture.ruleset.nations.getValue("Egypt"), isPlayer = true)
+        demander.playerId = "Rome"
+        promisee.playerId = "Egypt"
+        demander.diplomacy[promisee.civID] = DiplomacyManager(demander, promisee.civID).apply { diplomaticStatus = DiplomaticStatus.Peace }
+        promisee.diplomacy[demander.civID] = DiplomacyManager(promisee, demander.civID).apply { diplomaticStatus = DiplomaticStatus.Peace }
+        demandFixture.addCity(demander, demandFixture.getTile(0, 0))
+        demandFixture.addCity(promisee, demandFixture.getTile(2, 0))
+        promisee.popupAlerts.add(PopupAlert(AlertType.DemandToNotAttackUs, demander.civID))
+        val refused = AuthoritativeTurnExecutor.execute(demandFixture.gameInfo, "Egypt", TurnIntent(
+            civId = promisee.civID, type = "alert.resolve", name = AlertType.DemandToNotAttackUs.name,
+            value = demander.civID, names = arrayListOf("refuse")
+        ))
+        assertTrue(refused.reason, refused.accepted)
+        assertTrue(refused.gameInfo.getCivilization(promisee.civID).isAtWarWith(
+            refused.gameInfo.getCivilization(demander.civID)))
+        assertTrue(promisee.popupAlerts.any { it.type == AlertType.DemandToNotAttackUs })
+        assertFalse(promisee.isAtWarWith(demander))
+
+        egypt.popupAlerts.add(PopupAlert(AlertType.Denounced, rome.civID))
+        val stale = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Egypt", TurnIntent(
+            civId = egypt.civID, type = "alert.resolve", name = AlertType.Denounced.name,
+            value = rome.civID, names = arrayListOf("dismiss")
+        ))
+        assertTrue(stale.reason, stale.accepted)
+        assertTrue(stale.gameInfo.getCivilization(egypt.civID).popupAlerts.none { it.type == AlertType.Denounced })
+        val missing = AuthoritativeTurnExecutor.execute(fixture.gameInfo, "Egypt", TurnIntent(
+            civId = egypt.civID, type = "alert.resolve", name = AlertType.WonderBuilt.name,
+            value = "Missing", names = arrayListOf("dismiss")
+        ))
+        assertFalse(missing.accepted)
+        assertTrue(egyptCity.id.isNotEmpty())
     }
 
 }

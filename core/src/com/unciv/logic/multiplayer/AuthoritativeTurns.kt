@@ -7,12 +7,14 @@ import com.unciv.logic.automation.unit.RoadToAutomation
 import com.unciv.logic.battle.AirInterception
 import com.unciv.logic.battle.AttackableTile
 import com.unciv.logic.battle.Battle
+import com.unciv.logic.battle.BattleUnitCapture
 import com.unciv.logic.battle.CityCombatant
 import com.unciv.logic.battle.MapUnitCombatant
 import com.unciv.logic.battle.Nuke
 import com.unciv.logic.battle.TargetHelper
 import com.unciv.logic.city.City
 import com.unciv.logic.city.CityFocus
+import com.unciv.logic.map.HexCoord
 import com.unciv.logic.map.MapPathing
 import com.unciv.logic.map.mapunit.MapUnit
 import com.unciv.logic.map.mapunit.PossibleUpgrade
@@ -21,11 +23,17 @@ import com.unciv.logic.map.mapunit.movement.UnitMovement
 import com.unciv.logic.civilization.AlertType
 import com.unciv.logic.civilization.CivFlags
 import com.unciv.logic.civilization.Civilization
+import com.unciv.logic.civilization.CivilopediaAction
+import com.unciv.logic.civilization.DiplomacyAction
+import com.unciv.logic.civilization.LocationAction
 import com.unciv.logic.civilization.NotificationCategory
 import com.unciv.logic.civilization.NotificationIcon
 import com.unciv.logic.civilization.PopupAlert
+import com.unciv.logic.civilization.diplomacy.DeclareWarReason
 import com.unciv.logic.civilization.diplomacy.Demand
 import com.unciv.logic.civilization.diplomacy.DiplomacyFlags
+import com.unciv.logic.civilization.diplomacy.DiplomaticModifiers
+import com.unciv.logic.civilization.diplomacy.WarType
 import com.unciv.logic.civilization.managers.ReligionState
 import com.unciv.logic.map.tile.RoadStatus
 import com.unciv.logic.map.tile.Tile
@@ -41,6 +49,7 @@ import com.unciv.models.UnitActionType
 import com.unciv.models.ruleset.Belief
 import com.unciv.models.ruleset.BeliefType
 import com.unciv.models.ruleset.Building
+import com.unciv.models.ruleset.Event
 import com.unciv.models.ruleset.Building.BuildingType
 import com.unciv.models.ruleset.IConstruction
 import com.unciv.models.ruleset.INonPerpetualConstruction
@@ -865,6 +874,320 @@ object AuthoritativeTurnExecutor {
             "civ.dismissDiplomaticVotingResults" -> {
                 if (!civ.shouldShowDiplomaticVotingResults()) return rejected("This action is no longer available")
                 civ.addFlag(CivFlags.ShowDiplomaticVotingResults.name, -1)
+            }
+            "alert.resolve" -> {
+                val alertType = AlertType.entries.firstOrNull { it.name == intent.name }
+                    ?: return rejected("This notification is no longer available")
+                val alert = civ.popupAlerts.firstOrNull { it.type == alertType && it.value == intent.value }
+                    ?: return rejected("This notification is no longer available")
+                val action = intent.names.firstOrNull() ?: "dismiss"
+                fun removeAlert() { civ.popupAlerts.remove(alert) }
+                fun findCiv(name: String): Civilization? =
+                    working.getCivilizationOrNull(name) ?: working.civilizations.firstOrNull { it.civName == name }
+                val demand = when (alertType) {
+                    AlertType.DemandToStopSettlingCitiesNear -> Demand.DoNotSettleNearUs
+                    AlertType.DemandToStopSpreadingReligion -> Demand.DoNotSpreadReligion
+                    AlertType.DemandToStopSpyingOnUs -> Demand.DontSpyOnUs
+                    AlertType.DemandToNotAttackUs -> Demand.DoNotAttackUs
+                    else -> null
+                }
+                when {
+                    alertType == AlertType.CityConquered -> {
+                        val conqueredCity = working.getCities().firstOrNull { it.id == alert.value }
+                        val stale = conqueredCity == null || conqueredCity.civ === civ
+                        if (action == "dismiss" && stale) {
+                            removeAlert()
+                        } else {
+                            if (conqueredCity == null || conqueredCity.civ === civ)
+                                return rejected("This decision is no longer available")
+                            val oneCity = civ.isOneCityChallenger()
+                            when (action) {
+                                "destroy" -> {
+                                    if (!oneCity) return rejected("This decision is no longer available")
+                                    conqueredCity.puppetCity(civ)
+                                    conqueredCity.destroyCity()
+                                }
+                                "annex" -> {
+                                    if (oneCity || civ.hasUnique(UniqueType.MayNotAnnexCities))
+                                        return rejected("This decision is no longer available")
+                                    conqueredCity.puppetCity(civ)
+                                    conqueredCity.annexCity()
+                                }
+                                "puppet" -> {
+                                    if (oneCity) return rejected("This decision is no longer available")
+                                    conqueredCity.puppetCity(civ)
+                                }
+                                "raze" -> {
+                                    if (oneCity || !conqueredCity.canBeDestroyed(justCaptured = true))
+                                        return rejected("This decision is no longer available")
+                                    conqueredCity.puppetCity(civ)
+                                    if (!civ.hasUnique(UniqueType.MayNotAnnexCities)) conqueredCity.annexCity()
+                                    conqueredCity.isBeingRazed = true
+                                }
+                                "liberate" -> {
+                                    val foundingCiv = conqueredCity.foundingCivObject
+                                    if (oneCity || foundingCiv == null || conqueredCity.civ === foundingCiv || foundingCiv === civ)
+                                        return rejected("This decision is no longer available")
+                                    conqueredCity.liberateCity(civ)
+                                }
+                                else -> return rejected("This decision is no longer available")
+                            }
+                            removeAlert()
+                        }
+                    }
+                    alertType == AlertType.CityTraded -> {
+                        val tradedCity = working.getCities().firstOrNull { it.id == alert.value }
+                        when (action) {
+                            "keep" -> removeAlert()
+                            "liberate" -> {
+                                val foundingCiv = tradedCity?.foundingCivObject
+                                if (tradedCity == null || tradedCity.civ !== civ || foundingCiv == null ||
+                                    foundingCiv === civ || civ.isAtWarWith(foundingCiv))
+                                    return rejected("This decision is no longer available")
+                                tradedCity.liberateCity(civ)
+                                removeAlert()
+                            }
+                            "dismiss" -> {
+                                if (tradedCity != null && tradedCity.civ === civ)
+                                    return rejected("This decision is no longer available")
+                                removeAlert()
+                            }
+                            else -> return rejected("This decision is no longer available")
+                        }
+                    }
+                    alertType == AlertType.DiplomaticMarriage -> {
+                        val marriageCity = working.getCities().firstOrNull { it.id == alert.value }
+                        val stale = marriageCity == null || marriageCity.civ !== civ
+                        if (action == "dismiss") {
+                            if (!stale) return rejected("This decision is no longer available")
+                            removeAlert()
+                        } else {
+                            if (stale || marriageCity == null) return rejected("This decision is no longer available")
+                            val oneCity = civ.isOneCityChallenger()
+                            when (action) {
+                                "destroy" -> {
+                                    if (!oneCity) return rejected("This decision is no longer available")
+                                    marriageCity.destroyCity(overrideSafeties = true)
+                                }
+                                "annex" -> {
+                                    if (oneCity || civ.hasUnique(UniqueType.MayNotAnnexCities))
+                                        return rejected("This decision is no longer available")
+                                    marriageCity.annexCity()
+                                }
+                                "puppet" -> {
+                                    if (oneCity) return rejected("This decision is no longer available")
+                                    marriageCity.isPuppet = true
+                                    marriageCity.cityStats.update()
+                                }
+                                else -> return rejected("This decision is no longer available")
+                            }
+                            removeAlert()
+                        }
+                    }
+                    alertType == AlertType.DeclarationOfFriendship -> {
+                        val other = findCiv(alert.value)
+                        val manager = other?.let { civ.getDiplomacyManager(it) }
+                        val stale = other == null || other === civ || other.isDefeated() || manager == null ||
+                            civ.isAtWarWith(other)
+                        when (action) {
+                            "dismiss" -> {
+                                if (!stale) return rejected("This decision is no longer available")
+                                removeAlert()
+                            }
+                            "accept", "decline" -> {
+                                if (stale || other == null || manager == null)
+                                    return rejected("This decision is no longer available")
+                                if (action == "accept") manager.signDeclarationOfFriendship()
+                                else manager.otherCivDiplomacy().setFlag(DiplomacyFlags.DeclinedDeclarationOfFriendship, 20)
+                                removeAlert()
+                            }
+                            else -> return rejected("This decision is no longer available")
+                        }
+                    }
+                    demand != null -> {
+                        val other = findCiv(alert.value)
+                        val manager = other?.let { civ.getDiplomacyManager(it) }
+                        val stale = other == null || other === civ || other.isDefeated() || manager == null
+                        when (action) {
+                            "dismiss" -> {
+                                if (!stale) return rejected("This decision is no longer available")
+                                removeAlert()
+                            }
+                            "accept" -> {
+                                if (stale || manager == null) return rejected("This decision is no longer available")
+                                manager.agreeToDemand(demand)
+                                removeAlert()
+                            }
+                            "refuse" -> {
+                                if (stale || manager == null) return rejected("This decision is no longer available")
+                                manager.refuseDemand(demand)
+                                if (demand == Demand.DoNotAttackUs) manager.declareWar()
+                                removeAlert()
+                            }
+                            else -> return rejected("This decision is no longer available")
+                        }
+                    }
+                    alertType == AlertType.BulliedProtectedMinor ||
+                        alertType == AlertType.AttackedProtectedMinor ||
+                        alertType == AlertType.AttackedAllyMinor -> {
+                        val involved = alert.value.split("@")
+                        val bully = involved.getOrNull(0)?.let { findCiv(it) }
+                        val cityState = involved.getOrNull(1)?.let { findCiv(it) }
+                        val manager = bully?.let { civ.getDiplomacyManager(it) }
+                        val cityStateManager = cityState?.let { it.getDiplomacyManager(civ) }
+                        val stale = involved.size != 2 || bully == null || cityState == null || cityState === civ ||
+                            bully.isDefeated() || manager == null || cityStateManager == null || !cityState.isCityState
+                        when (action) {
+                            "dismiss" -> {
+                                if (!stale) return rejected("This decision is no longer available")
+                                removeAlert()
+                            }
+                            "war" -> {
+                                if (stale || bully == null || cityState == null || manager == null || cityStateManager == null)
+                                    return rejected("This decision is no longer available")
+                                if (civ.isAtWarWith(bully) ||
+                                    working.ruleset.modOptions.hasUnique(UniqueType.DiplomaticRelationshipsCannotChange))
+                                    return rejected("This decision is no longer available")
+                                manager.sideWithCityState()
+                                val warReason = if (alertType == AlertType.AttackedAllyMinor)
+                                    WarType.AlliedCityStateWar else WarType.ProtectedCityStateWar
+                                manager.declareWar(DeclareWarReason(warReason, cityState))
+                                cityStateManager.influence += 20f
+                                removeAlert()
+                            }
+                            "breakProtection" -> {
+                                if (stale || cityState == null || manager == null)
+                                    return rejected("This decision is no longer available")
+                                if (!cityState.cityStateFunctions.getProtectorCivs().contains(civ))
+                                    return rejected("This decision is no longer available")
+                                manager.sideWithCityState()
+                                civ.addNotification("You have broken your Pledge to Protect [${cityState.civName}]!",
+                                    cityState.cityStateFunctions.getNotificationActions(),
+                                    NotificationCategory.Diplomacy, cityState.civName)
+                                cityState.cityStateFunctions.removeProtectorCiv(civ, forced = true)
+                                removeAlert()
+                            }
+                            else -> return rejected("This decision is no longer available")
+                        }
+                    }
+                    alertType == AlertType.RecapturedCivilian -> {
+                        val position = try { HexCoord.fromString(alert.value) } catch (_: NumberFormatException) { null }
+                        val tile = position?.let { working.tileMap.getOrNull(it.x, it.y) }
+                        val capturedUnit = tile?.civilianUnit
+                        val originalOwner = capturedUnit?.originalOwningCiv
+                        val stale = tile == null || capturedUnit == null || originalOwner == null || originalOwner.isDefeated()
+                        when (action) {
+                            "dismiss" -> {
+                                if (!stale) return rejected("This decision is no longer available")
+                                removeAlert()
+                            }
+                            "return" -> {
+                                if (stale || tile == null || capturedUnit == null || originalOwner == null)
+                                    return rejected("This decision is no longer available")
+                                val unitName = capturedUnit.baseUnit.name
+                                val closestCity = originalOwner.cities.minByOrNull {
+                                    it.getCenterTile().aerialDistanceTo(tile)
+                                }
+                                capturedUnit.destroy()
+                                if (closestCity != null)
+                                    originalOwner.units.placeUnitNearTile(closestCity.location.toHexCoord(), unitName)
+                                if (originalOwner.isCityState) {
+                                    originalOwner.getDiplomacyManagerOrMeet(civ).addInfluence(45f)
+                                } else if (originalOwner.isMajorCiv) {
+                                    originalOwner.getDiplomacyManagerOrMeet(civ)
+                                        .setModifier(DiplomaticModifiers.ReturnedCapturedUnits, 20f)
+                                }
+                                val notificationSequence = sequence {
+                                    yield(LocationAction(tile.position))
+                                    if (closestCity != null) yield(LocationAction(closestCity.location))
+                                    yield(DiplomacyAction(civ))
+                                    yield(CivilopediaAction("Tutorial/Barbarians"))
+                                }
+                                originalOwner.addNotification(
+                                    "Your captured [${unitName}] has been returned by [${civ.civName}]",
+                                    notificationSequence, NotificationCategory.Diplomacy, NotificationIcon.Trade,
+                                    unitName, civ.civName
+                                )
+                                removeAlert()
+                            }
+                            "keep" -> {
+                                if (stale || capturedUnit == null) return rejected("This decision is no longer available")
+                                BattleUnitCapture.captureOrConvertToWorker(capturedUnit, civ)
+                                removeAlert()
+                            }
+                            else -> return rejected("This decision is no longer available")
+                        }
+                    }
+                    alertType == AlertType.Event -> {
+                        val parts = alert.value.split(Constants.stringSplitCharacter)
+                        val eventName = parts.firstOrNull().orEmpty()
+                        var alertUnit: MapUnit? = null
+                        for (i in 1 until parts.size) {
+                            if (!parts[i].startsWith("unitId=")) continue
+                            val unitId = parts[i].substringAfter("unitId=").toIntOrNull() ?: continue
+                            alertUnit = civ.units.getUnitById(unitId)
+                        }
+                        val event = working.ruleset.events[eventName]
+                        val choices = event?.getMatchingChoices(GameContext(civInfo = civ, unit = alertUnit))?.toList()
+                        val stale = choices == null || choices.isEmpty()
+                        when (action) {
+                            "dismiss" -> {
+                                if (!stale) return rejected("This decision is no longer available")
+                                removeAlert()
+                            }
+                            "choose" -> {
+                                if (choices == null || choices.isEmpty())
+                                    return rejected("This decision is no longer available")
+                                val choice = choices.getOrNull(intent.index)
+                                    ?: return rejected("This decision is no longer available")
+                                choice.triggerChoice(civ, alertUnit)
+                                removeAlert()
+                            }
+                            else -> return rejected("This decision is no longer available")
+                        }
+                    }
+                    alertType == AlertType.Denounced -> {
+                        when (action) {
+                            "dismiss" -> removeAlert()
+                            "war" -> {
+                                val other = findCiv(alert.value)
+                                if (other == null || other === civ || other.isDefeated())
+                                    return rejected("This diplomacy action is no longer available")
+                                val manager = civ.getDiplomacyManager(other)
+                                    ?: return rejected("This diplomacy action is no longer available")
+                                if (!manager.canDeclareWar() ||
+                                    working.ruleset.modOptions.hasUnique(UniqueType.DiplomaticRelationshipsCannotChange))
+                                    return rejected("This diplomacy action is no longer available")
+                                manager.declareWar()
+                                removeAlert()
+                            }
+                            else -> return rejected("This diplomacy action is no longer available")
+                        }
+                    }
+                    alertType in setOf(
+                        AlertType.Defeated, AlertType.WonderBuilt, AlertType.TechResearched,
+                        AlertType.WarDeclaration, AlertType.FirstContact, AlertType.BorderConflict,
+                        AlertType.TilesStolen, AlertType.CitySettledNearOtherCivDespiteOurPromise,
+                        AlertType.ReligionSpreadDespiteOurPromise, AlertType.SpyingOnUsDespiteOurPromise,
+                        AlertType.AttackedUsDespitePromise, AlertType.AcceptingDemand,
+                        AlertType.RejectingDemand, AlertType.GoldenAge, AlertType.StartIntro,
+                        AlertType.GameHasBeenWon, AlertType.LuaError
+                    ) -> {
+                        if (action != "dismiss") return rejected("This notification is no longer available")
+                        removeAlert()
+                    }
+                    else -> return rejected("This notification is no longer available")
+                }
+            }
+            "event.choose" -> {
+                val event = working.ruleset.events[intent.name] ?: return rejected("This event is no longer available")
+                if (event.presentation != Event.Presentation.Floating) return rejected("This event is no longer available")
+                val eventUnit = if (intent.unitId == -1) null
+                    else civ.units.getUnitById(intent.unitId) ?: return rejected("This event is no longer available")
+                val choices = event.getMatchingChoices(GameContext(civInfo = civ, unit = eventUnit))?.toList()
+                    ?: return rejected("This event is no longer available")
+                val choice = choices.getOrNull(intent.index) ?: return rejected("This event is no longer available")
+                choice.triggerChoice(civ, eventUnit)
             }
             "turn.ready" -> {
                 working.playersFinishedThisTurn.add(civ.civID)

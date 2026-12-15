@@ -78,3 +78,13 @@ node scripts/check-docs-links.mjs .vitepress/dist
 尚未迁移：事件弹窗（`AlertPopup`）及其带副作用的选项仍禁用，模组单位特殊动作未列入白名单，自动超时就绪与回档仍不可用。
 
 验证：`./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test'`。覆盖宗教动作消费、建教与强化、传教与清除异端、信念数量/类型校验、投票与结果确认、提交意图不修改已确认状态以及旧协议隔离。桌面与 Android 真实界面流程仍须另行验收。
+
+## 阶段六验收
+
+事件弹窗通过 `alert.resolve` 提交到权威队列：意图携带弹窗类型、值与选择动作，权威端核对检查点中仍存在对应弹窗，并在隔离副本执行有副作用的选项后移除弹窗。覆盖城市征服/割让/联姻决策、宣战与议和、友谊声明、要求回应、保护城邦与盟友事件、被俘平民归还/保留、外交谴责、事件弹窗选项以及各类纯提示确认；失效弹窗可按明确条件丢弃。权威模式下的战斗不再自动处理玩家攻占的城市，而是生成待决策弹窗。浮动模组事件通过 `event.choose` 按事件名与选项序号提交，仅在事件可用时触发。
+
+`AlertPopup` 在权威模式下不再直接修改已确认状态：所有按钮改为提交意图，点击外部关闭被禁用，等待确认期间不重开弹窗；旧同步协议保持原有记录路径。`RenderEvent` 同时支持弹窗事件与浮动的教程/模组事件。
+
+尚未迁移：白名单外的模组单位特殊动作仍未接入，自动超时就绪与回档仍不可用；事件弹窗的真实界面流程仍需另行验收。
+
+验证：`./gradlew :tests:test --tests 'com.unciv.logic.multiplayer.AuthoritativeTurn*Test' --tests 'com.unciv.logic.battle.BattleTest'`。覆盖权力副本上的城市攻占弹窗与处置、友谊/要求/谴责弹窗、失效弹窗丢弃及战斗回归。
